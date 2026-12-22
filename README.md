@@ -9,7 +9,7 @@ A cinematic AI debate arena: one prompt, two opposing voices, one structured con
 [![Live demo](https://img.shields.io/badge/live%20demo-julienpiron.fr%2Fdebaite-53fff4?style=flat-square)](https://julienpiron.fr/debaite/)
 [![CI](https://img.shields.io/github/actions/workflow/status/pironjulien/debaite/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/pironjulien/debaite/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/pironjulien/debaite/badge)](https://scorecard.dev/viewer/?uri=github.com/pironjulien/debaite)
-[![PHP 8](https://img.shields.io/badge/PHP-8-777BB4?style=flat-square&logo=php&logoColor=white)](#-run-it-locally)
+[![PHP 8.1+](https://img.shields.io/badge/PHP-8.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](#-run-it-locally)
 [![License](https://img.shields.io/github/license/pironjulien/debaite?style=flat-square)](LICENSE)
 
 **[🌐 Try it live](https://julienpiron.fr/debaite/)** · **[🚀 Run it locally](#-run-it-locally)** · **[📝 Changelog](CHANGELOG.md)**
@@ -30,7 +30,7 @@ to help students write stronger essays by seeing the best case for both sides.
 <tr>
 <td width="33%">⚔️ <b>Two opposing voices</b><br>Two AI speakers argue a topic from opposite positions, thesis against counter-argument.</td>
 <td width="33%">🎚️ <b>Four depth levels</b><br>Fast for the free trial; Think, Expert and Expert + Think for the accounts you grant.</td>
-<td width="33%">🖨️ <b>Sourced and printable</b><br>Speakers may only quote Wikipedia extracts found on the topic; the debate prints with its sources.</td>
+<td width="33%">🖨️ <b>Sourced and printable</b><br>Speakers receive Wikipedia extracts on the topic when some are found, and are told never to invent a figure or a source; the debate prints with its sources.</td>
 </tr>
 <tr>
 <td width="33%">🎓 <b>Made for essays</b><br>See the best case for both sides before you write.</td>
@@ -46,8 +46,13 @@ php -S localhost:8000
 ```
 
 Then open http://localhost:8000. This shows the interface only: PHP's built-in server ignores `.htaccess`, which maps
-the API routes. Debates need Apache with `mod_rewrite`, the project served under `/debaite/`, and the runtime values
-below in a local `.env` file (never committed).
+the API routes. Debates need Apache with `mod_rewrite`, PHP 8.1 or later with the `curl` and `mbstring` extensions, the
+project served under `/debaite/`, and the runtime values below in a local `.env` file (never committed).
+
+Sign-in is required to debate: in your Google OAuth client, register `<your origin>/debaite/api/google/callback`. The
+callback is HTTPS by default; on a plain HTTP `localhost`, also set
+`DEBAITE_GOOGLE_REDIRECT_URI=http://localhost/debaite/api/google/callback`. After sign-in the visitor returns to
+`index.html`, the French page: the live site adds its own language selection, which is not part of this repository.
 
 <details>
 <summary><b>Runtime configuration</b></summary>
