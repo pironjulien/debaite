@@ -29,8 +29,8 @@ to help students write stronger essays by seeing the best case for both sides.
 <table>
 <tr>
 <td width="33%">⚔️ <b>Two opposing voices</b><br>Two AI speakers argue a topic from opposite positions, thesis against counter-argument.</td>
-<td width="33%">🎚️ <b>Four depth levels</b><br>Fast, Think, Expert and Expert + Think, each with its own credit cost.</td>
-<td width="33%">🖨️ <b>Print the synthesis</b><br>Resume, stop, clear, then print the result of the debate.</td>
+<td width="33%">🎚️ <b>Four depth levels</b><br>Fast for the free trial; Think, Expert and Expert + Think for the accounts you grant.</td>
+<td width="33%">🖨️ <b>Sourced and printable</b><br>Speakers may only quote Wikipedia extracts found on the topic; the debate prints with its sources.</td>
 </tr>
 <tr>
 <td width="33%">🎓 <b>Made for essays</b><br>See the best case for both sides before you write.</td>
@@ -50,35 +50,43 @@ the API routes. Debates need Apache with `mod_rewrite`, the project served under
 below in a local `.env` file (never committed).
 
 <details>
-<summary><b>Required runtime configuration</b></summary>
+<summary><b>Runtime configuration</b></summary>
 
-Configure these values on the server or in a local `.env` file that is never committed:
+Configure these values on the server or in a local `.env` file that is never committed.
+
+Required: a random secret, a Google OAuth client, and at least one AI provider key.
 
 ```env
-DEEPSEEK_API_KEY=
 DEBAITE_APP_SECRET=
 DEBAITE_GOOGLE_CLIENT_ID=
 DEBAITE_GOOGLE_CLIENT_SECRET=
-DEBAITE_GOOGLE_ALLOWED_EMAILS=
-DEBAITE_GOOGLE_REDIRECT_URI=
-DEBAITE_STRIPE_SECRET_KEY=
-DEBAITE_STRIPE_WEBHOOK_SECRET=
+OPENROUTER_API_KEY=
 ```
 
-Optional access, pricing, and model limits:
+Other providers, used only when their key is set, in this order: Anthropic, OpenRouter, Z.ai, DeepSeek.
 
 ```env
+ANTHROPIC_API_KEY=
+ZAI_API_KEY=
+DEEPSEEK_API_KEY=
+```
+
+Optional access, limits and models:
+
+```env
+DEBAITE_GOOGLE_ALLOWED_EMAILS=
+DEBAITE_GOOGLE_REDIRECT_URI=
+DEBAITE_CONTACT_URL=
+DEBAITE_USAGE_STORE=
 DEBAITE_TRIAL_DEBATE_LIMIT=1
 DEBAITE_TRIAL_STEP_LIMIT=8
 DEBAITE_PUBLIC_IP_DAILY_STEP_LIMIT=40
-DEBAITE_CREDIT_PACK_CENTS=99
-DEBAITE_CREDIT_PACK_CREDITS=200
-DEBAITE_CREDIT_PACK_CURRENCY=eur
-DEBAITE_FAST_STEP_CREDITS=1
-DEBAITE_THINK_STEP_CREDITS=2
-DEBAITE_EXPERT_STEP_CREDITS=4
-DEBAITE_EXPERT_THINK_STEP_CREDITS=6
-DEBAITE_CONTACT_URL=https://twitter.com/julienpironfr
+DEBAITE_FAST_MAX_TOKENS=420
+DEBAITE_THINK_MAX_TOKENS=520
+DEBAITE_EXPERT_MAX_TOKENS=520
+DEBAITE_EXPERT_THINK_MAX_TOKENS=620
+OPENROUTER_MODELS=
+ZAI_MODEL=
 ```
 
 </details>
@@ -87,20 +95,26 @@ DEBAITE_CONTACT_URL=https://twitter.com/julienpironfr
 
 ```mermaid
 flowchart LR
-  U["Browser<br/>index.html · style.css · script.js"] --> G["PHP API relay<br/>api/generate.php"]
-  G --> M["DeepSeek API<br/>(model)"]
+  U["Browser<br/>index.html · style.css · script.js"] --> G["PHP API<br/>api/generate.php"]
+  G --> W["Wikipedia<br/>sources on the topic"]
+  G --> M["Free models on OpenRouter<br/>then the other configured providers"]
   U --> O["Google sign-in<br/>api/google-*.php"]
-  U --> S["Credits<br/>api/checkout.php · Stripe webhook"]
 ```
+
+The page only sends the topic, the step and the language: the server writes the instructions of the eight speeches,
+adds Wikipedia extracts, streams the answer, and moves on to the next model when one fails or stays silent for
+12 seconds. A failed step is given back to the trial.
 
 What is included:
 
-- Static frontend: `index.html`, `style.css`, `script.js`
-- PHP API relay: `api/generate.php`
+- Interface: `index.html` (French), `index.en.html` (English), `style.css`, `script.js`, `fonts/` (SIL Open Font License)
+- Generation: `api/generate.php`, `api/lib/generation.php` (speeches, sources, providers, streaming)
 - Google OAuth access flow: `api/google-start.php`, `api/google-callback.php`, `api/session.php`, `api/logout.php`
-- Credit checkout and webhook flow: `api/checkout.php`, `api/stripe-webhook.php`
-- Access, trial, credit, and mode-cost logic: `api/lib/access.php`
-- WebP visual assets used by the live interface
+- Access and trial logic: `api/lib/access.php`
+- Tests without any AI call: `tests/test_debaite.py`, run with the syntax checks by `test.ps1` (Node, PHP and Python)
+
+Debaite is a free, non-commercial demo: there is no payment or credit system. The live site uses this code; its
+documentation, privacy and terms pages stay on [julienpiron.fr](https://julienpiron.fr/en/debaite/docs.html).
 
 ## 🌍 Deployment notes
 
@@ -112,7 +126,7 @@ The app is designed for Apache + PHP and is currently served under `/debaite/`.
 
 ## 🔒 Privacy & security
 
-No API key, OAuth secret, Stripe secret, password, deployment credential, runtime database, or local environment file is
+No API key, OAuth secret, password, deployment credential, runtime database, or local environment file is
 included. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ---

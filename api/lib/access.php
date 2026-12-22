@@ -4,13 +4,6 @@ declare(strict_types=1);
 const DEBAITE_DEFAULT_TRIAL_DEBATE_LIMIT = 1;
 const DEBAITE_DEFAULT_TRIAL_STEP_LIMIT = 8;
 const DEBAITE_DEFAULT_IP_DAILY_STEP_LIMIT = 40;
-const DEBAITE_DEFAULT_CREDIT_PACK_CENTS = 99;
-const DEBAITE_DEFAULT_CREDIT_PACK_CREDITS = 200;
-const DEBAITE_DEFAULT_CREDIT_PACK_CURRENCY = 'eur';
-const DEBAITE_DEFAULT_FAST_STEP_CREDITS = 1;
-const DEBAITE_DEFAULT_THINK_STEP_CREDITS = 2;
-const DEBAITE_DEFAULT_EXPERT_STEP_CREDITS = 4;
-const DEBAITE_DEFAULT_EXPERT_THINK_STEP_CREDITS = 6;
 
 final class DebaiteAccessException extends RuntimeException
 {
@@ -25,17 +18,16 @@ final class DebaiteAccessException extends RuntimeException
 
 function debaite_bootstrap(): void
 {
-    debaite_security_headers();
-
+    // Security headers (nosniff, Referrer-Policy, X-Frame-Options) come from the web server (.htaccess).
+    // Sending them here as well would duplicate them on every API response.
     if (session_status() === PHP_SESSION_NONE) {
-        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || (($_SERVER['SERVER_PORT'] ?? '') === '443');
-
         session_name('debaite_session');
         session_set_cookie_params([
             'lifetime' => 0,
             'path' => '/debaite',
-            'secure' => $isHttps,
+            // Production is HTTPS only (behind a proxy, $_SERVER['HTTPS'] can be missing): the cookie
+            // is always Secure, except for local development over plain HTTP.
+            'secure' => !debaite_is_local_development(),
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
@@ -43,11 +35,14 @@ function debaite_bootstrap(): void
     }
 }
 
-function debaite_security_headers(): void
+function debaite_is_local_development(): bool
 {
-    header('X-Content-Type-Options: nosniff');
-    header('Referrer-Policy: strict-origin-when-cross-origin');
-    header('X-Frame-Options: SAMEORIGIN');
+    if (PHP_SAPI === 'cli' || PHP_SAPI === 'cli-server') {
+        return true;
+    }
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $host = preg_replace('/:\d+$/', '', $host) ?? $host;
+    return in_array($host, ['localhost', '127.0.0.1', '[::1]'], true) || str_ends_with($host, '.localhost');
 }
 
 function debaite_config_value(string $name): string
@@ -186,21 +181,10 @@ function debaite_contact_url(): string
     return debaite_config_value('DEBAITE_CONTACT_URL') ?: 'https://twitter.com/julienpironfr';
 }
 
-function debaite_billing_enabled(): bool
-{
-    return debaite_config_value('DEBAITE_STRIPE_SECRET_KEY') !== ''
-        && debaite_config_value('DEBAITE_STRIPE_WEBHOOK_SECRET') !== '';
-}
-
-function debaite_credit_pack(): array
-{
-    return [
-        'amountCents' => debaite_int_config('DEBAITE_CREDIT_PACK_CENTS', DEBAITE_DEFAULT_CREDIT_PACK_CENTS, 50, 10000),
-        'credits' => debaite_int_config('DEBAITE_CREDIT_PACK_CREDITS', DEBAITE_DEFAULT_CREDIT_PACK_CREDITS, 10, 100000),
-        'currency' => strtolower(debaite_config_value('DEBAITE_CREDIT_PACK_CURRENCY') ?: DEBAITE_DEFAULT_CREDIT_PACK_CURRENCY),
-    ];
-}
-
+/**
+ * Generation modes. Debaite is a free, non-commercial demo: nothing is sold. The free trial runs in
+ * the fast mode; the other modes are open only to the accounts Julien grants (DEBAITE_GOOGLE_ALLOWED_EMAILS).
+ */
 function debaite_generation_modes(): array
 {
     return [
@@ -209,7 +193,6 @@ function debaite_generation_modes(): array
             'model' => 'deepseek-v4-flash',
             'thinking' => false,
             'reasoningEffort' => '',
-            'credits' => debaite_int_config('DEBAITE_FAST_STEP_CREDITS', DEBAITE_DEFAULT_FAST_STEP_CREDITS, 1, 100),
             'maxTokens' => debaite_int_config('DEBAITE_FAST_MAX_TOKENS', 420, 128, 2000),
         ],
         'think' => [
@@ -217,7 +200,6 @@ function debaite_generation_modes(): array
             'model' => 'deepseek-v4-flash',
             'thinking' => true,
             'reasoningEffort' => 'high',
-            'credits' => debaite_int_config('DEBAITE_THINK_STEP_CREDITS', DEBAITE_DEFAULT_THINK_STEP_CREDITS, 1, 100),
             'maxTokens' => debaite_int_config('DEBAITE_THINK_MAX_TOKENS', 520, 128, 2400),
         ],
         'expert' => [
@@ -225,7 +207,6 @@ function debaite_generation_modes(): array
             'model' => 'deepseek-v4-pro',
             'thinking' => false,
             'reasoningEffort' => '',
-            'credits' => debaite_int_config('DEBAITE_EXPERT_STEP_CREDITS', DEBAITE_DEFAULT_EXPERT_STEP_CREDITS, 1, 100),
             'maxTokens' => debaite_int_config('DEBAITE_EXPERT_MAX_TOKENS', 520, 128, 2400),
         ],
         'expert_think' => [
@@ -233,7 +214,6 @@ function debaite_generation_modes(): array
             'model' => 'deepseek-v4-pro',
             'thinking' => true,
             'reasoningEffort' => 'high',
-            'credits' => debaite_int_config('DEBAITE_EXPERT_THINK_STEP_CREDITS', DEBAITE_DEFAULT_EXPERT_THINK_STEP_CREDITS, 1, 100),
             'maxTokens' => debaite_int_config('DEBAITE_EXPERT_THINK_MAX_TOKENS', 620, 128, 3000),
         ],
     ];
@@ -253,33 +233,18 @@ function debaite_access_status(): array
     $authenticated = $email !== '';
     $unlimited = debaite_has_unlimited_access();
     $trial = debaite_trial_status();
-    $credits = $authenticated ? debaite_credit_balance() : 0;
-    $billingModes = [];
-    foreach (debaite_generation_modes() as $mode) {
-        $billingModes[] = [
-            'id' => $mode['id'],
-            'credits' => $mode['credits'],
-        ];
-    }
 
     return [
         'authenticated' => $authenticated,
         'email' => $email,
         'unlimited' => $unlimited,
-        'canGenerate' => $unlimited || ($authenticated && (!$trial['blocked'] || $credits > 0)),
+        'canGenerate' => $unlimited || ($authenticated && !$trial['blocked']),
         'googleEnabled' => debaite_google_enabled(),
         'loginUrl' => 'api/google/start',
         'logoutUrl' => 'api/logout',
         'contactUrl' => debaite_contact_url(),
         'csrfToken' => debaite_csrf_token(),
         'trial' => $trial,
-        'billing' => [
-            'enabled' => debaite_billing_enabled(),
-            'checkoutUrl' => 'api/checkout',
-            'credits' => $credits,
-            'pack' => debaite_credit_pack(),
-            'modes' => $billingModes,
-        ],
     ];
 }
 
@@ -351,157 +316,18 @@ function debaite_require_generation_access(string $debateId, string $modeId = 'f
         throw new DebaiteAccessException('google_required', 'Connexion Google requise pour tester Debaite.');
     }
 
-    if ($mode['id'] === 'fast' && !debaite_trial_status()['blocked']) {
-        debaite_reserve_public_step($debateId);
-        return debaite_access_status();
+    if ($mode['id'] !== 'fast') {
+        throw new DebaiteAccessException('mode_restricted', 'Mode réservé aux accès accordés.');
     }
 
-    $reservation = debaite_reserve_paid_credits($mode);
+    $reservation = debaite_reserve_public_step($debateId);
     return debaite_access_status();
 }
 
-function debaite_credit_balance(?string $identity = null): int
-{
-    $identity = $identity ?: debaite_public_identity_hash();
-    $data = debaite_read_usage_store();
-    $record = is_string($identity) ? ($data['identities'][$identity] ?? []) : [];
-    return max(0, (int)($record['credits'] ?? 0));
-}
-
-function debaite_reserve_paid_credits(array $mode): array
+function debaite_reserve_public_step(string $debateId): array
 {
     $identity = debaite_public_identity_hash();
-    $cost = max(1, (int)($mode['credits'] ?? 1));
     $reservationId = bin2hex(random_bytes(12));
-
-    debaite_mutate_usage_store(function (array $data) use ($identity, $cost, $mode, $reservationId): array {
-        $now = gmdate('c');
-        $data['version'] = 1;
-        $data['identities'] = $data['identities'] ?? [];
-
-        $record = $data['identities'][$identity] ?? ['firstSeen' => $now];
-        $balance = max(0, (int)($record['credits'] ?? 0));
-        if ($balance < $cost) {
-            throw new DebaiteAccessException('credits_required', 'Crédits insuffisants pour ce mode.');
-        }
-
-        $record['credits'] = $balance - $cost;
-        $record['creditsSpent'] = max(0, (int)($record['creditsSpent'] ?? 0)) + $cost;
-        $record['lastSeen'] = $now;
-        $record['creditTransactions'] = debaite_append_credit_transaction($record['creditTransactions'] ?? [], [
-            'id' => $reservationId,
-            'type' => 'debit',
-            'mode' => (string)($mode['id'] ?? 'fast'),
-            'credits' => $cost,
-            'createdAt' => $now,
-        ]);
-
-        $data['identities'][$identity] = $record;
-        return $data;
-    });
-
-    return [
-        'id' => $reservationId,
-        'type' => 'credits',
-        'identity' => $identity,
-        'credits' => $cost,
-        'mode' => (string)($mode['id'] ?? 'fast'),
-    ];
-}
-
-function debaite_refund_paid_credits(?array $reservation): void
-{
-    if (!$reservation || ($reservation['type'] ?? '') !== 'credits') {
-        return;
-    }
-
-    $identity = (string)($reservation['identity'] ?? '');
-    $reservationId = (string)($reservation['id'] ?? '');
-    $credits = max(0, (int)($reservation['credits'] ?? 0));
-    if (!preg_match('/^[a-f0-9]{64}$/', $identity) || $reservationId === '' || $credits <= 0) {
-        return;
-    }
-
-    debaite_mutate_usage_store(function (array $data) use ($identity, $reservationId, $credits): array {
-        $now = gmdate('c');
-        $data['version'] = 1;
-        $data['identities'] = $data['identities'] ?? [];
-        $record = $data['identities'][$identity] ?? ['firstSeen' => $now];
-        $refunds = $record['creditRefunds'] ?? [];
-        if (isset($refunds[$reservationId])) {
-            return $data;
-        }
-
-        $record['credits'] = max(0, (int)($record['credits'] ?? 0)) + $credits;
-        $record['creditsSpent'] = max(0, (int)($record['creditsSpent'] ?? 0) - $credits);
-        $refunds[$reservationId] = ['credits' => $credits, 'createdAt' => $now];
-        $record['creditRefunds'] = $refunds;
-        $record['creditTransactions'] = debaite_append_credit_transaction($record['creditTransactions'] ?? [], [
-            'id' => $reservationId . ':refund',
-            'type' => 'refund',
-            'credits' => $credits,
-            'createdAt' => $now,
-        ]);
-
-        $data['identities'][$identity] = $record;
-        return $data;
-    });
-}
-
-function debaite_grant_credit_purchase(string $identity, int $credits, string $purchaseId, int $amountCents, string $currency): bool
-{
-    if (!preg_match('/^[a-f0-9]{64}$/', $identity) || $credits <= 0 || $purchaseId === '') {
-        return false;
-    }
-
-    $applied = false;
-    debaite_mutate_usage_store(function (array $data) use ($identity, $credits, $purchaseId, $amountCents, $currency, &$applied): array {
-        $now = gmdate('c');
-        $data['version'] = 1;
-        $data['identities'] = $data['identities'] ?? [];
-
-        $record = $data['identities'][$identity] ?? ['firstSeen' => $now];
-        $purchases = $record['creditPurchases'] ?? [];
-        if (isset($purchases[$purchaseId])) {
-            return $data;
-        }
-
-        $record['credits'] = max(0, (int)($record['credits'] ?? 0)) + $credits;
-        $record['creditsPurchased'] = max(0, (int)($record['creditsPurchased'] ?? 0)) + $credits;
-        $record['lastSeen'] = $now;
-        $purchases[$purchaseId] = [
-            'credits' => $credits,
-            'amountCents' => $amountCents,
-            'currency' => strtolower($currency),
-            'createdAt' => $now,
-        ];
-        $record['creditPurchases'] = $purchases;
-        $record['creditTransactions'] = debaite_append_credit_transaction($record['creditTransactions'] ?? [], [
-            'id' => $purchaseId,
-            'type' => 'credit',
-            'credits' => $credits,
-            'amountCents' => $amountCents,
-            'currency' => strtolower($currency),
-            'createdAt' => $now,
-        ]);
-
-        $data['identities'][$identity] = $record;
-        $applied = true;
-        return $data;
-    });
-
-    return $applied;
-}
-
-function debaite_append_credit_transaction(array $transactions, array $transaction): array
-{
-    $transactions[] = $transaction;
-    return array_slice($transactions, -80);
-}
-
-function debaite_reserve_public_step(string $debateId): void
-{
-    $identity = debaite_public_identity_hash();
     $ipKey = debaite_public_ip_hash();
     $today = gmdate('Y-m-d');
     $debateLimit = debaite_trial_limit();
@@ -565,6 +391,75 @@ function debaite_reserve_public_step(string $debateId): void
 
         return $data;
     });
+
+    return [
+        'id' => $reservationId,
+        'type' => 'trial',
+        'identity' => $identity,
+        'ipDay' => $ipKey . ':' . $today,
+        'debateId' => $debateId,
+    ];
+}
+
+/** Give back a trial step whose generation failed, so the visitor can retry it for free. */
+function debaite_refund_public_step(?array $reservation): void
+{
+    if (!$reservation || ($reservation['type'] ?? '') !== 'trial') {
+        return;
+    }
+
+    $identity = (string)($reservation['identity'] ?? '');
+    $reservationId = (string)($reservation['id'] ?? '');
+    $debateId = (string)($reservation['debateId'] ?? '');
+    $dayKey = (string)($reservation['ipDay'] ?? '');
+    if (!preg_match('/^[a-f0-9]{64}$/', $identity) || $reservationId === '' || $debateId === '') {
+        return;
+    }
+
+    debaite_mutate_usage_store(function (array $data) use ($identity, $reservationId, $debateId, $dayKey): array {
+        $record = $data['identities'][$identity] ?? null;
+        if (!is_array($record) || ($record['lastTrialRefund'] ?? '') === $reservationId) {
+            return $data;
+        }
+        $activeDebateId = is_string($record['activeDebateId'] ?? null) ? (string)$record['activeDebateId'] : '';
+        $activeSteps = max(0, (int)($record['activeDebateSteps'] ?? 0));
+        if ($activeDebateId === '' || !hash_equals($activeDebateId, $debateId) || $activeSteps <= 0) {
+            return $data;
+        }
+
+        $record['activeDebateSteps'] = $activeSteps - 1;
+        $record['stepsUsed'] = max(0, (int)($record['stepsUsed'] ?? 0) - 1);
+        $record['lastTrialRefund'] = $reservationId;
+        unset($record['completedAt']);
+        $data['identities'][$identity] = $record;
+
+        if ($dayKey !== '' && isset($data['ipDays'][$dayKey]) && is_array($data['ipDays'][$dayKey])) {
+            $data['ipDays'][$dayKey]['stepsUsed'] = max(0, (int)($data['ipDays'][$dayKey]['stepsUsed'] ?? 0) - 1);
+        }
+
+        return $data;
+    });
+}
+
+/**
+ * HTTP status and body for a finished generation. An empty answer is a failure like the others:
+ * the trial step is given back and the page receives a code (it shows its own translated message)
+ * with the access state after the refund.
+ */
+function debaite_generation_response(mixed $text, ?array $reservation, array $access): array
+{
+    $text = is_string($text) ? trim($text) : '';
+    if ($text !== '') {
+        return [200, ['text' => $text, 'access' => $access]];
+    }
+    debaite_refund_generation($reservation);
+    return [502, ['code' => 'empty_reply', 'access' => debaite_access_status()]];
+}
+
+/** Undo what a failed generation consumed: the trial step (granted accounts consume nothing). */
+function debaite_refund_generation(?array $reservation): void
+{
+    debaite_refund_public_step($reservation);
 }
 
 function debaite_prune_ip_days(array $ipDays): array
@@ -626,12 +521,21 @@ function debaite_usage_store_path(): string
 function debaite_read_usage_store(): array
 {
     $path = debaite_usage_store_path();
-    if (!is_file($path) || !is_readable($path)) {
+    clearstatcache(true, $path);
+    if (!file_exists($path)) {
         return ['version' => 1, 'identities' => [], 'ipDays' => []];
     }
 
-    $data = json_decode((string)file_get_contents($path), true);
-    return is_array($data) ? $data : ['version' => 1, 'identities' => [], 'ipDays' => []];
+    $raw = file_get_contents($path);
+    if ($raw === false) {
+        throw new RuntimeException('Impossible de lire le quota Debaite.');
+    }
+    $data = json_decode($raw, true);
+    if (!is_array($data) || ($data['version'] ?? null) !== 1
+        || !is_array($data['identities'] ?? null) || !is_array($data['ipDays'] ?? null)) {
+        throw new RuntimeException('Données de quota Debaite invalides. Aucune modification effectuée.');
+    }
+    return $data;
 }
 
 function debaite_mutate_usage_store(callable $mutator): void
@@ -642,33 +546,51 @@ function debaite_mutate_usage_store(callable $mutator): void
         throw new RuntimeException('Impossible de préparer le quota Debaite.');
     }
 
-    $handle = fopen($path, 'c+');
+    // Keep the writer lock on a stable inode: the data file is replaced atomically.
+    $handle = fopen($path . '.lock', 'c+');
     if ($handle === false) {
         throw new RuntimeException('Impossible d’ouvrir le quota Debaite.');
     }
 
+    $temporary = null;
+    $output = null;
     try {
         if (!flock($handle, LOCK_EX)) {
             throw new RuntimeException('Impossible de verrouiller le quota Debaite.');
         }
 
-        $raw = stream_get_contents($handle);
-        $data = $raw ? json_decode($raw, true) : null;
-        if (!is_array($data)) {
-            $data = ['version' => 1, 'identities' => [], 'ipDays' => []];
-        }
-
-        $data = $mutator($data);
+        $data = $mutator(debaite_read_usage_store());
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         if ($json === false) {
             throw new RuntimeException('Impossible d’enregistrer le quota Debaite.');
         }
 
-        ftruncate($handle, 0);
-        rewind($handle);
-        fwrite($handle, $json . "\n");
-        fflush($handle);
+        $temporary = tempnam($dir, '.usage-');
+        if ($temporary === false || realpath(dirname($temporary)) !== realpath($dir)) {
+            throw new RuntimeException('Impossible de préparer l’écriture du quota Debaite.');
+        }
+        if (!chmod($temporary, 0600) || ($output = fopen($temporary, 'wb')) === false) {
+            throw new RuntimeException('Impossible de protéger l’écriture du quota Debaite.');
+        }
+        $bytes = $json . "\n";
+        for ($offset = 0, $length = strlen($bytes); $offset < $length; $offset += $written) {
+            $written = fwrite($output, substr($bytes, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('Impossible d’enregistrer le quota Debaite.');
+            }
+        }
+        if (!fflush($output) || !fsync($output)) {
+            throw new RuntimeException('Impossible de synchroniser le quota Debaite.');
+        }
+        fclose($output);
+        $output = null;
+        if (!rename($temporary, $path)) {
+            throw new RuntimeException('Impossible de publier le quota Debaite.');
+        }
+        $temporary = null;
     } finally {
+        if (is_resource($output)) fclose($output);
+        if (is_string($temporary) && is_file($temporary)) unlink($temporary);
         flock($handle, LOCK_UN);
         fclose($handle);
     }
@@ -768,9 +690,9 @@ function debaite_google_redirect_uri(): string
         return $configured;
     }
 
+    // Google only accepts the registered HTTPS callback, whatever the scheme seen by PHP.
     $host = (string)($_SERVER['HTTP_HOST'] ?? 'julienpiron.fr');
-    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'https';
-    return $scheme . '://' . $host . '/debaite/api/google/callback';
+    return 'https://' . $host . '/debaite/api/google/callback';
 }
 
 function debaite_redirect_home(string $status): never

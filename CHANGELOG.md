@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-22 — Code de la version en ligne
+
+- Le dépôt reprend le code actuel de https://julienpiron.fr/debaite/ : consignes des huit interventions rédigées par
+  le serveur, sources Wikipédia, réponses diffusées au fil de l'eau, modèles gratuits d'OpenRouter avec relais vers les
+  autres fournisseurs configurés, étape d'essai rendue en cas d'échec.
+- Paiement et crédits retirés (`api/checkout.php`, `api/stripe-webhook.php`) : Debaite est une démonstration gratuite et
+  non commerciale.
+- Page anglaise `index.en.html`, images adaptées à la taille de l'écran, polices incluses (plus d'appel à Google Fonts).
+- Tests du quota, de l'accès et de la génération (`tests/test_debaite.py`), lancés par `test.ps1` et par la CI.
+
 ## 2026-11-27 — CI : retrait de TruffleHog
 
 - Étape TruffleHog retirée du workflow `Security` : Gitleaks (CI et barrière pre-push locale) et la détection de

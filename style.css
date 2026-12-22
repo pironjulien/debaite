@@ -1,3 +1,9 @@
+/* Self-hosted fonts (no Google Fonts request). */
+@font-face{font-family:'Plus Jakarta Sans';src:url(fonts/PlusJakartaSans-300-800-latin-ext.woff2) format('woff2');font-weight:300 800;font-style:normal;font-display:swap;unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'Plus Jakarta Sans';src:url(fonts/PlusJakartaSans-300-800-latin.woff2) format('woff2');font-weight:300 800;font-style:normal;font-display:swap;unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Space Grotesk';src:url(fonts/SpaceGrotesk-700-latin-ext.woff2) format('woff2');font-weight:700;font-style:normal;font-display:swap;unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'Space Grotesk';src:url(fonts/SpaceGrotesk-700-latin.woff2) format('woff2');font-weight:700;font-style:normal;font-display:swap;unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+
 :root {
   --bg-color: #030509;
   --text-main: #f8fafc;
@@ -37,10 +43,14 @@ body {
 }
 .bg-vfx {
   width: 120vw; height: 120vh; top: -10%; left: -10%; position: absolute;
-  background-image: url('bg_arena.webp'); background-size: cover; background-position: center;
+  background-image: url('bg_arena-768.webp'); background-size: cover; background-position: center;
   animation: dronePan 25s linear infinite alternate, breathe 12s ease-in-out infinite;
   opacity: 0.55; mix-blend-mode: screen; filter: saturate(1.3) contrast(1.2);
 }
+/* The dimmed, blended backdrop only needs the full-size file on large screens; phones take the light one, which no
+   longer competes with the speakers' portraits (the page's main image) for bandwidth. */
+@media (max-width: 600px) { .bg-vfx { background-image: url('bg_arena-512.webp'); } }
+@media (min-width: 1200px) { .bg-vfx { background-image: url('bg_arena.webp'); } }
 @keyframes dronePan { 0% { transform: translate(0, 0) scale(1); } 100% { transform: translate(-3%, -3%) scale(1.05); } }
 @keyframes breathe { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.3); } }
 
@@ -192,18 +202,6 @@ body {
   opacity: 0.66;
 }
 
-.credit-button {
-  border-color: rgba(34,197,94,0.46);
-  color: #dcfce7;
-  background: rgba(22,163,74,0.12);
-}
-
-.credit-button:hover {
-  border-color: rgba(34,197,94,0.72);
-  background: rgba(22,163,74,0.24);
-  color: #fff;
-}
-
 .mode-row {
   width: 100%;
   display: grid;
@@ -243,6 +241,13 @@ body {
 .mode-option:disabled {
   opacity: 0.36;
   cursor: not-allowed;
+}
+
+/* Until the session answers, the Google button keeps its place invisibly: the panel is
+   anchored to the bottom, so a late button would push the whole panel up. */
+.access-panel:not([data-state]) .google-button[hidden] {
+  display: inline-flex !important;
+  visibility: hidden;
 }
 
 .google-button {
@@ -297,6 +302,51 @@ body {
 
 .prompt-access-row .access-panel {
   max-width: 100%;
+}
+
+.product-intro {
+  width: 100%;
+  position: relative;
+  z-index: 10;
+  text-align: center;
+  line-height: 1.618;
+}
+
+.product-intro h2 {
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.product-intro p {
+  max-width: 62ch;
+  margin: 0.35rem auto 0;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.product-intro .product-byline {
+  font-size: 0.75rem;
+}
+
+/* Byline links stay small in text but get a 24px-high touch target; inline padding
+   does not change the line box, so the layout stays exactly the same. */
+.product-intro .product-byline a {
+  padding-block: 6px;
+}
+
+.product-intro a {
+  color: #cffafe;
+  text-underline-offset: 0.2em;
+}
+
+.product-intro a:focus-visible {
+  outline: 2px solid var(--col-a);
+  outline-offset: 4px;
+}
+
+body.state-debating .product-intro {
+  display: none;
 }
 
 body.access-blocked .massive-input {
@@ -362,10 +412,18 @@ body.access-blocked .massive-input {
   display: flex; flex-direction: column; align-items: center; gap: 0.75rem; z-index: 60;
   background: rgba(10, 15, 20, 0.6);
   padding: 1rem 1.15rem max(0.5rem, env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0;
-  overflow: hidden;
+  max-height: calc(100dvh - 6rem);
+  overflow-x: hidden;
+  overflow-y: auto;
   box-shadow: 0 0 40px rgba(0,0,0,0.8);
   isolation: isolate; /* Crée un nouveau contexte pour empêcher le blend de trouer le body */
 }
+/* The light sweep (::before) overflows during its animation: scroll stays possible
+   on very short screens, but no scrollbar flickers in and out. */
+.home-interaction { scrollbar-width: none; }
+.home-interaction::-webkit-scrollbar { display: none; }
+/* On the home screen the footer would sit behind the fixed panel: its links live in the byline. */
+body.state-home .debaite-footer { display: none; }
 
 .home-interaction::before {
   content: "";
@@ -487,6 +545,12 @@ body.state-debating .play-controls { opacity: 1; transform: translateY(0); point
 
 .msg-wrapper.left .msg-bubble { border-top-left-radius: 4px; box-shadow: inset 1px 0 0 rgba(0,229,255,0.8), 0 20px 40px rgba(0,0,0,0.2); }
 .msg-wrapper.right .msg-bubble { border-top-right-radius: 4px; box-shadow: inset -1px 0 0 rgba(255,0,85,0.8), 0 20px 40px rgba(0,0,0,0.2); }
+
+/* Wikipedia articles behind the debate */
+.debate-sources { align-self: center; max-width: 90%; display: flex; flex-direction: column; gap: 8px; text-align: center; }
+.debate-sources ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; }
+.debate-sources a { color: #94a3b8; font-size: 0.9rem; text-decoration: underline; text-underline-offset: 3px; }
+.debate-sources a:hover, .debate-sources a:focus-visible { color: #fff; }
 
 .typing { color: var(--text-muted); font-size: 0.9rem; display: flex; align-items: center; gap: 8px; }
 .typing-line { width: 30px; height: 2px; background: currentColor; border-radius: 2px; animation: widen 1.5s infinite ease-in-out; }
@@ -723,3 +787,30 @@ body.state-debating .play-controls { opacity: 1; transform: translateY(0); point
     border-radius: 6px;
   }
 }
+
+/* Former inline styles (blocked by the CSP: style-src-attr 'none'). */
+.debaite-footer {
+  margin-top: 40px; padding: 24px 20px; border-top: 1px solid rgba(255,255,255,0.08);
+  background: rgba(15, 23, 42, 0.4); color: #94a3b8; font-size: 0.85rem; text-align: center;
+}
+.debaite-footer-inner { display: flex; flex-direction: column; gap: 10px; max-width: 900px; margin: 0 auto; }
+.debaite-footer-links { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 18px; }
+.debaite-footer-links a { color: #cbd5e1; text-decoration: none; }
+.debaite-footer-links a:hover, .debaite-footer-links a:focus-visible { text-decoration: underline; }
+.debaite-footer-status { display: flex; justify-content: center; align-items: center; gap: 6px; color: #10b981; font-size: 0.78rem; }
+.debaite-status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #10b981; }
+
+/* Less motion requested by the system: animations jump to their end state, no smooth scrolling.
+   script.js also skips the lightning, particle and roaming-avatar animations. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Project mark in the footer: the menu's DEBAITE wordmark with AI highlighted. */
+.debaite-footer-mark { align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: 72px; height: 36px; padding: 0 10px; border: 1px solid #00e5ff33; border-radius: 9px; background: #12121e99; color: #fff; font-size: 13px; font-weight: 700; letter-spacing: .02em; }
+.debaite-footer-mark > span { color: #00e5ff; text-shadow: 0 0 15px #00e5ffcc; }

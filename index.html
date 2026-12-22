@@ -3,11 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DEBAITE - Cinematic Arena</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;700;800&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css" />
+  <title>Debaite — Moteur de débat contradictoire et de raisonnement IA</title>
+  <meta name="description" content="Debaite : deux IA débattent d’un sujet de votre choix, arguments et contre-arguments, puis synthèse imprimable. Démonstration gratuite et non commerciale." />
+  <link rel="stylesheet" href="style.css">
 </head>
 <body class="state-home">
 
@@ -20,7 +18,7 @@
   <!-- Header 3 Secteurs -->
   <header class="app-header">
     <div class="header-col-left">
-      <div class="logo">DEB<span class="hl-ai">AI</span>TE</div>
+      <h1 class="logo">DEB<span class="hl-ai">AI</span>TE</h1>
     </div>
     <div class="header-col-center">
       <div class="play-controls">
@@ -31,18 +29,19 @@
       </div>
     </div>
     <div class="header-col-right">
-      <a class="site-logo-link" href="/" aria-label="Retour à julienpiron.fr">
-        <img src="../img/julienpiron-96.webp" alt="Julien Piron" width="48" height="48" decoding="async">
+
+      <a class="site-logo-link" href="https://julienpiron.fr/" aria-label="Retour à julienpiron.fr">
+        <img src="julienpiron-96.webp" alt="Julien Piron" width="48" height="48" decoding="async">
       </a>
     </div>
   </header>
 
   <!-- Orateurs Massifiés (Giant Size) -->
   <div class="orator-hero orator-left" id="avatar-a">
-    <div class="orator-ring"><img src="bienveillant.webp" alt="Orator A" /></div>
+    <div class="orator-ring"><img src="bienveillant-600.webp" srcset="bienveillant-320.webp 320w, bienveillant-448.webp 448w, bienveillant-600.webp 600w" sizes="(max-width: 768px) min(56vw, 250px), 330px" width="600" height="600" fetchpriority="high" alt="Orator A" /></div>
   </div>
   <div class="orator-hero orator-right" id="avatar-b">
-    <div class="orator-ring"><img src="malveillant.webp" alt="Orator B" /></div>
+    <div class="orator-ring"><img src="malveillant-600.webp" srcset="malveillant-320.webp 320w, malveillant-448.webp 448w, malveillant-600.webp 600w" sizes="(max-width: 768px) min(56vw, 250px), 330px" width="600" height="600" fetchpriority="high" alt="Orator B" /></div>
   </div>
 
   <!-- CANVAS ÉCLAIR PROCÉDURAL (Vraie animation électrique codée) -->
@@ -51,13 +50,18 @@
 
   <!-- Input central Abaissé -->
   <div class="home-interaction">
+    <section class="product-intro" aria-labelledby="product-title">
+      <h2 id="product-title">Explorez un sujet par le débat</h2>
+      <p>Deux interlocuteurs IA confrontent leurs arguments et contre-arguments. Choisissez un sujet, suivez le débat contradictoire et imprimez la synthèse.</p>
+      <p class="product-byline"><span>Développé par</span> <a href="https://julienpiron.fr/">Julien Piron</a><span aria-hidden="true"> · </span><a href="mailto:debaite@julienpiron.fr">debaite@julienpiron.fr</a><span aria-hidden="true"> · </span><a href="https://github.com/pironjulien/debaite" target="_blank" rel="noopener">Code source</a><span aria-hidden="true"> · </span><a href="https://julienpiron.fr/debaite/docs.html">Documentation</a><span aria-hidden="true"> · </span><a href="https://julienpiron.fr/debaite/privacy.html">Confidentialité</a><span aria-hidden="true"> · </span><a href="https://julienpiron.fr/debaite/terms.html">Conditions</a></p>
+    </section>
     <div class="prompt-access-row">
       <div class="access-panel" id="access-panel" aria-live="polite">
         <div class="access-status">
           <span class="access-dot" id="access-dot"></span>
           <span id="access-label">Vérification...</span>
         </div>
-        <a class="google-button" id="access-login" href="api/google/start" hidden>
+        <a class="google-button" id="access-login" href="api/google/start" rel="nofollow" hidden>
           <span class="google-mark" aria-hidden="true">
             <svg class="google-icon" viewBox="0 0 18 18" focusable="false">
               <path fill="#4285F4" d="M17.64 9.2045c0-.6382-.0573-1.2527-.1636-1.8409H9v3.4818h4.8436c-.2086 1.125-.8427 2.0782-1.7959 2.7164v2.2582h2.9086c1.7018-1.5677 2.6837-3.8741 2.6837-6.6155z"/>
@@ -68,8 +72,7 @@
           </span>
           <span id="access-login-label">Continuer avec Google</span>
         </a>
-        <a class="access-link" id="access-contact" href="https://twitter.com/julienpironfr" target="_blank" rel="noopener" hidden>Contact</a>
-        <button class="access-link access-button credit-button" id="access-buy" type="button" hidden>200 crédits · 0,99 €</button>
+        <a class="access-link" id="access-contact" href="https://x.com/julienpironfr" target="_blank" rel="noopener" hidden>Contact</a>
         <button class="access-link access-button logout-button" id="access-logout" type="button" hidden>
           <span class="google-mark google-mark-compact" aria-hidden="true">
             <svg class="google-icon" viewBox="0 0 18 18" focusable="false">
@@ -83,17 +86,34 @@
         </button>
       </div>
     </div>
-    <div class="mode-row" id="mode-row" hidden aria-label="Mode de débat">
-      <button class="mode-option" type="button" data-mode="fast">Rapide</button>
-      <button class="mode-option" type="button" data-mode="think">Réflexion</button>
-      <button class="mode-option" type="button" data-mode="expert">Expert</button>
-      <button class="mode-option" type="button" data-mode="expert_think">Expert+</button>
+    <div class="mode-row" id="mode-row" role="group" hidden aria-label="Mode de débat">
+      <button class="mode-option" type="button" data-mode="fast" aria-pressed="true">Rapide</button>
+      <button class="mode-option" type="button" data-mode="think" aria-pressed="false">Réflexion</button>
+      <button class="mode-option" type="button" data-mode="expert" aria-pressed="false">Expert</button>
+      <button class="mode-option" type="button" data-mode="expert_think" aria-pressed="false">Expert+</button>
     </div>
-    <input type="text" id="subject" class="massive-input" placeholder="Sujet du débat..." autocomplete="off"/>
+    <input type="text" id="subject" class="massive-input" aria-label="Sujet du débat" placeholder="Sujet du débat..." autocomplete="off"/>
   </div>
 
   <main class="chat-arena" id="arena"></main>
 
-  <script src="script.js"></script>
+  <!-- Debaite footer -->
+  <footer class="debaite-footer">
+    <div class="debaite-footer-inner">
+      <span class="debaite-footer-mark" aria-hidden="true">DEB<span>AI</span>TE</span>
+      <div class="debaite-footer-links">
+        <a href="https://julienpiron.fr/debaite/docs.html">Documentation &amp; API</a>
+        <a href="https://julienpiron.fr/debaite/privacy.html">Confidentialité</a>
+        <a href="https://julienpiron.fr/debaite/terms.html">Conditions &amp; Charte Éthique</a>
+        <a href="mailto:debaite@julienpiron.fr">Contact : debaite@julienpiron.fr</a>
+      </div>
+      <div class="debaite-footer-status">
+        <span class="debaite-status-dot" aria-hidden="true"></span>
+        Système Opérationnel &bull; Moteur Dialectique à modèles ouverts &bull; Projet personnel de Julien Piron
+      </div>
+    </div>
+  </footer>
+
+  <script defer src="script.js"></script>
 </body>
 </html>

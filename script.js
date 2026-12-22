@@ -5,12 +5,12 @@ let currentStepIndex = 0;
 let memArgA = "";
 let memArgB = "";
 let globalSubject = "";
+let debateSources = [];
 let accessState = null;
 let debateRunId = 0;
 let currentDebateId = "";
 
 const ACCESS_STATUS_URL = "api/session";
-const CHECKOUT_URL = "api/checkout";
 const ACCESS_DEVICE_KEY = "debaiteDeviceId";
 const ACCESS_DEBATE_KEY = "debaiteTrialDebateId";
 const ACCESS_MODE_KEY = "debaiteGenerationMode";
@@ -24,43 +24,31 @@ const UI_STRINGS = {
     logout: "Se déconnecter",
     contact: "Contact",
     googleButton: "Continuer avec Google",
-    buyCredits: "Acheter {count} crédits · {amount}",
-    billingSetup: "Paiement à activer",
-    buyingCredits: "Ouverture...",
     verifying: "Vérification...",
+    subjectLabel: "Sujet du débat",
     subjectPlaceholder: "Sujet du débat...",
     unavailablePlaceholder: "Connexion Google requise",
-    noCreditsPlaceholder: "Aucun crédit disponible",
+    trialUsedPlaceholder: "Essai gratuit terminé",
     helperDefault: "Collisions cognitives entre deux paradigmes divergents.",
     helperUnlimited: "Accès illimité validé.",
     helperTrial: "Un débat d’essai est disponible avec ce compte Google.",
-    helperTrialWithBuy: "Essai rapide disponible. Les modes avancés utilisent des crédits.",
-    helperCredits: "Crédits disponibles pour continuer les débats.",
-    helperTrialUsed: "Aucun crédit disponible.",
-    helperCreditsRequired: "Aucun crédit disponible.",
-    helperBillingConfig: "Paiement bientôt disponible.",
+    helperTrialUsed: "L’essai gratuit de ce compte est terminé. Contactez Julien pour un accès prolongé.",
     helperGoogleConfig: "Connexion Google requise avant ouverture publique.",
     helperGoogleRequired: "Connectez-vous avec Google pour lancer l’essai unique.",
     unlimitedAccess: "Accès illimité",
     googleTrial: "Essai Google · 1 débat",
-    creditsAccess: "{count} crédits disponibles",
-    trialAndCredits: "{count} crédits · essai 1 débat",
     trialUsed: "Essai déjà utilisé",
-    noCredits: "Crédits épuisés",
     googleConfig: "Google à configurer",
     googleRequired: "Connexion Google requise",
     googleDisabled: "Google n’est pas encore configuré.",
     googleDenied: "Ce compte Google n’est pas autorisé.",
     googleError: "Connexion Google impossible.",
     googleOk: "Connexion Google validée.",
-    paymentOk: "Paiement reçu. Les crédits arrivent après confirmation Stripe.",
-    paymentCancel: "Paiement annulé.",
     modeFast: "Rapide",
     modeThink: "Réflexion",
     modeExpert: "Expert",
     modeExpertThink: "Expert+",
-    modeCredit: "{count} cr",
-    modeUnavailable: "Crédits insuffisants",
+    modeUnavailable: "Réservé aux accès accordés",
     printEmpty: "Aucune conversation à imprimer.",
     phaseIntro: "INTRODUCTION",
     phaseArgument: "ARGUMENTATION",
@@ -69,7 +57,8 @@ const UI_STRINGS = {
     phaseSystemError: "ERREUR SYSTÈME",
     emptyReply: "Réponse vide générée par l'IA.",
     cognitiveError: "Erreur Cognitive",
-    languageDirective: "Réponds exclusivement en français."
+    languageDirective: "Réponds exclusivement en français.",
+    sourcesTitle: "SOURCES CITÉES · WIKIPÉDIA"
   },
   en: {
     resume: "RESUME",
@@ -79,43 +68,31 @@ const UI_STRINGS = {
     logout: "Sign out",
     contact: "Contact",
     googleButton: "Continue with Google",
-    buyCredits: "Buy {count} credits · {amount}",
-    billingSetup: "Payment setup",
-    buyingCredits: "Opening...",
     verifying: "Checking...",
+    subjectLabel: "Debate topic",
     subjectPlaceholder: "Debate topic...",
     unavailablePlaceholder: "Google sign-in required",
-    noCreditsPlaceholder: "No credits available",
+    trialUsedPlaceholder: "Free trial finished",
     helperDefault: "Cognitive collision between two divergent paradigms.",
     helperUnlimited: "Unlimited access confirmed.",
     helperTrial: "One trial debate is available with this Google account.",
-    helperTrialWithBuy: "Fast trial available. Advanced modes use credits.",
-    helperCredits: "Credits available to continue debating.",
-    helperTrialUsed: "No credits available.",
-    helperCreditsRequired: "No credits available.",
-    helperBillingConfig: "Payment will be available soon.",
+    helperTrialUsed: "This account's free trial is finished. Contact Julien for extended access.",
     helperGoogleConfig: "Google sign-in must be configured before public launch.",
     helperGoogleRequired: "Sign in with Google to launch the one-time trial.",
     unlimitedAccess: "Unlimited access",
     googleTrial: "Google trial · 1 debate",
-    creditsAccess: "{count} credits available",
-    trialAndCredits: "{count} credits · 1 trial debate",
     trialUsed: "Trial already used",
-    noCredits: "No credits",
     googleConfig: "Google setup required",
     googleRequired: "Google sign-in required",
     googleDisabled: "Google is not configured yet.",
     googleDenied: "This Google account is not authorized.",
     googleError: "Google sign-in failed.",
     googleOk: "Google sign-in confirmed.",
-    paymentOk: "Payment received. Credits arrive after Stripe confirms it.",
-    paymentCancel: "Payment cancelled.",
     modeFast: "Fast",
     modeThink: "Reflection",
     modeExpert: "Expert",
     modeExpertThink: "Expert+",
-    modeCredit: "{count} cr",
-    modeUnavailable: "Not enough credits",
+    modeUnavailable: "Granted access only",
     printEmpty: "No conversation to print.",
     phaseIntro: "INTRODUCTION",
     phaseArgument: "ARGUMENT",
@@ -124,26 +101,19 @@ const UI_STRINGS = {
     phaseSystemError: "SYSTEM ERROR",
     emptyReply: "The AI returned an empty answer.",
     cognitiveError: "Cognitive error",
-    languageDirective: "Answer exclusively in English."
+    languageDirective: "Answer exclusively in English.",
+    sourcesTitle: "SOURCES CITED · WIKIPEDIA"
   }
 };
 
-const uiLanguage = resolveUiLanguage();
+let uiLanguage = resolveUiLanguage();
 
 function resolveUiLanguage() {
-  const language = (navigator.languages?.[0] || navigator.language || "fr").toLowerCase();
-  return language.startsWith("fr") ? "fr" : "en";
+  return window.siteLocale?.language || document.documentElement.lang || "en";
 }
 
 function t(key) {
   return UI_STRINGS[uiLanguage]?.[key] || UI_STRINGS.fr[key] || key;
-}
-
-function tf(key, values = {}) {
-  return Object.entries(values).reduce(
-    (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
-    t(key)
-  );
 }
 
 const MODE_LABEL_KEYS = {
@@ -171,6 +141,9 @@ function setNodeHidden(id, hidden) {
   const node = document.getElementById(id);
   if (node) node.hidden = hidden;
 }
+
+// Visitors who ask their system for less motion get a still arena: no lightning, particles or roaming avatars.
+const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
 
 // ==========================================
 // VRAI ÉCLAIR PROCÉDURAL (CANVAS API)
@@ -450,12 +423,16 @@ function initAvatarsSwarm() {
     logicTick();
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  await window.siteLocale?.ready;
+  uiLanguage = resolveUiLanguage();
   applyStaticTranslations();
   bindConversationActions();
-  initLightning();
-  initMouseVfx();
-  initAvatarsSwarm();
+  if (!reducedMotion) {
+    initLightning();
+    initMouseVfx();
+    initAvatarsSwarm();
+  }
   initAccess();
   updateConversationActions();
   const input = document.getElementById("subject");
@@ -466,6 +443,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function applyStaticTranslations() {
   document.documentElement.lang = uiLanguage;
+  document.getElementById("mode-row")?.setAttribute("aria-label", uiLanguage === "fr" ? "Mode de débat" : "Debate mode");
+  document.querySelector(".site-logo-link")?.setAttribute("aria-label", uiLanguage === "fr" ? "Retour à julienpiron.fr" : "Back to julienpiron.fr");
   const staticLabels = {
     "btn-resume": "resume",
     "btn-stop": "stop",
@@ -483,7 +462,10 @@ function applyStaticTranslations() {
   });
 
   const input = document.getElementById("subject");
-  if (input) input.placeholder = t("subjectPlaceholder");
+  if (input) {
+    input.placeholder = t("subjectPlaceholder");
+    input.setAttribute("aria-label", t("subjectLabel"));
+  }
   const helper = document.querySelector(".helper-text");
   if (helper) helper.textContent = t("helperDefault");
   updateModeOptions();
@@ -494,10 +476,6 @@ async function initAccess() {
   const logout = document.getElementById("access-logout");
   if (logout) {
     logout.addEventListener("click", logoutAccess);
-  }
-  const buy = document.getElementById("access-buy");
-  if (buy) {
-    buy.addEventListener("click", startCheckout);
   }
   document.querySelectorAll("[data-mode]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -527,27 +505,24 @@ function setSelectedMode(mode) {
   } catch {}
 }
 
-function getModeCost(mode) {
-  const serverMode = accessState?.billing?.modes?.find((item) => item.id === mode);
-  return Math.max(1, Number(serverMode?.credits || 1));
-}
-
+// Debaite is a free demo: the trial runs in the fast mode, the other modes are for granted accounts only.
 function canUseMode(mode) {
   if (accessState?.unlimited) return true;
-  const credits = Math.max(0, Number(accessState?.billing?.credits || 0));
-  if (credits >= getModeCost(mode)) return true;
   return mode === "fast" && !accessState?.trial?.blocked;
 }
 
 function updateModeOptions() {
   const locked = isDebating || !accessState?.canGenerate;
+  const selected = getSelectedMode();
   document.querySelectorAll("[data-mode]").forEach((button) => {
     const mode = button.dataset.mode || "fast";
-    const label = t(MODE_LABEL_KEYS[mode] || "modeFast");
-    const cost = getModeCost(mode);
-    button.textContent = `${label} · ${tf("modeCredit", { count: cost })}`;
+    const reserved = Boolean(accessState) && !accessState.unlimited && mode !== "fast";
+    button.textContent = t(MODE_LABEL_KEYS[mode] || "modeFast");
     button.disabled = accessState ? locked || !canUseMode(mode) : false;
-    button.classList.toggle("is-active", mode === getSelectedMode());
+    if (reserved) button.title = t("modeUnavailable");
+    else button.removeAttribute("title");
+    button.classList.toggle("is-active", mode === selected);
+    button.setAttribute("aria-pressed", String(mode === selected));
   });
 }
 
@@ -611,7 +586,7 @@ async function refreshAccessStatus() {
     accessState = {
       canGenerate: false,
       googleEnabled: false,
-      contactUrl: "https://twitter.com/julienpironfr",
+      contactUrl: "https://x.com/messages/compose?recipient_id=821115421608869888",
       trial: { remaining: 0, limit: 1, blocked: true }
     };
   }
@@ -631,54 +606,14 @@ async function logoutAccess() {
   }
 }
 
-async function startCheckout() {
-  const button = document.getElementById("access-buy");
-  if (!accessState?.authenticated || !accessState?.billing?.enabled || !accessState?.csrfToken) {
-    updateAccessUI();
-    return;
-  }
-
-  if (button) {
-    button.disabled = true;
-    button.textContent = t("buyingCredits");
-  }
-
-  try {
-    const response = await fetch(CHECKOUT_URL, {
-      method: "POST",
-      headers: accessHeaders()
-    });
-    const data = await response.json().catch(() => null);
-    if (data?.access) {
-      accessState = data.access;
-      updateAccessUI();
-    }
-    if (!response.ok || !data?.url) {
-      throw new Error((data && data.error) ? data.error : t("helperBillingConfig"));
-    }
-    window.location.assign(data.url);
-  } catch (error) {
-    const helper = document.querySelector(".helper-text");
-    if (helper) helper.textContent = error.message || t("helperBillingConfig");
-    if (button) {
-      button.disabled = false;
-      button.textContent = packLabel();
-    }
-  }
-}
-
 function updateAccessUI() {
   const panel = document.getElementById("access-panel");
   const label = document.getElementById("access-label");
   const login = document.getElementById("access-login");
   const contact = document.getElementById("access-contact");
-  const buy = document.getElementById("access-buy");
   const logout = document.getElementById("access-logout");
   const helper = document.querySelector(".helper-text");
   if (!panel || !label) return;
-
-  const billing = accessState?.billing || {};
-  const credits = Math.max(0, Number(billing.credits || 0));
 
   document.body.classList.toggle("access-blocked", !accessState?.canGenerate);
   document.body.classList.toggle("access-ready", Boolean(accessState?.canGenerate));
@@ -690,15 +625,12 @@ function updateAccessUI() {
     if (helper) helper.textContent = t("helperUnlimited");
   } else if (accessState?.authenticated) {
     panel.dataset.state = accessState?.canGenerate ? "trial" : "blocked";
-    if (credits > 0) {
-      label.textContent = tf("creditsAccess", { count: credits });
-      if (helper) helper.textContent = t("helperCredits");
-    } else if (accessState?.canGenerate) {
-      label.textContent = tf("trialAndCredits", { count: credits });
-      if (helper) helper.textContent = billing.enabled ? t("helperTrialWithBuy") : t("helperTrial");
+    if (accessState?.canGenerate) {
+      label.textContent = t("googleTrial");
+      if (helper) helper.textContent = t("helperTrial");
     } else {
-      label.textContent = `${tf("creditsAccess", { count: credits })} · ${billing.enabled ? t("noCredits") : t("trialUsed")}`;
-      if (helper) helper.textContent = billing.enabled ? t("helperCreditsRequired") : t("helperTrialUsed");
+      label.textContent = t("trialUsed");
+      if (helper) helper.textContent = t("helperTrialUsed");
     }
   } else if (accessState?.canGenerate) {
     panel.dataset.state = "trial";
@@ -718,32 +650,15 @@ function updateAccessUI() {
     login.hidden = !accessState?.googleEnabled || accessState?.authenticated || accessState?.unlimited || accessState?.canGenerate;
   }
   if (contact) {
-    contact.href = accessState?.contactUrl || "https://twitter.com/julienpironfr";
+    contact.href = accessState?.contactUrl || "https://x.com/messages/compose?recipient_id=821115421608869888";
     contact.hidden = Boolean(accessState?.canGenerate)
-      || (Boolean(billing.enabled) && Boolean(accessState?.authenticated))
       || (accessState?.googleEnabled && !accessState?.authenticated);
-  }
-  if (buy) {
-    buy.textContent = billing.enabled ? packLabel() : t("billingSetup");
-    buy.hidden = !accessState?.authenticated || accessState?.unlimited;
-    buy.disabled = !billing.enabled;
   }
   if (logout) {
     logout.hidden = !accessState?.authenticated;
   }
   setHomeInputEnabled(Boolean(accessState?.canGenerate));
   updateModeUI();
-}
-
-function packLabel() {
-  const pack = accessState?.billing?.pack || {};
-  const credits = Math.max(0, Number(pack.credits || 200));
-  const cents = Math.max(0, Number(pack.amountCents || 99));
-  const amount = (cents / 100).toLocaleString(uiLanguage === "fr" ? "fr-FR" : "en-US", {
-    style: "currency",
-    currency: (pack.currency || "eur").toUpperCase()
-  });
-  return tf("buyCredits", { count: credits, amount });
 }
 
 function setHomeInputEnabled(enabled) {
@@ -757,7 +672,7 @@ function setHomeInputEnabled(enabled) {
 
 function blockedInputPlaceholder() {
   if (accessState?.authenticated) {
-    return t("noCreditsPlaceholder");
+    return t("trialUsedPlaceholder");
   }
   return t("unavailablePlaceholder");
 }
@@ -765,8 +680,7 @@ function blockedInputPlaceholder() {
 function showAuthResultFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const auth = params.get("auth");
-  const payment = params.get("payment");
-  if (!auth && !payment) return;
+  if (!auth) return;
 
   const messages = {
     "google-disabled": t("googleDisabled"),
@@ -776,8 +690,6 @@ function showAuthResultFromUrl() {
   };
   const helper = document.querySelector(".helper-text");
   if (auth && auth !== "google-ok" && messages[auth] && helper) helper.textContent = messages[auth];
-  if (payment === "success" && helper) helper.textContent = t("paymentOk");
-  if (payment === "cancel" && helper) helper.textContent = t("paymentCancel");
   history.replaceState({}, "", window.location.pathname);
 }
 
@@ -932,6 +844,7 @@ async function startDebate() {
   currentStepIndex = 0;
   memArgA = "";
   memArgB = "";
+  debateSources = [];
 
   executeDebateLoop();
 }
@@ -959,26 +872,20 @@ async function executeDebateLoop() {
   const abortController = new AbortController();
   currentAbortController = abortController;
 
+  // The server writes each speech from the subject and the step; the page keeps the order, the sides and the labels.
   const bots = {
-    A: {
-      side: "left", elementId: "avatar-a",
-      sys: `Tu participes à un débat intellectuel. Ta posture est l'AFFIRMATION. Tu dois valider, défendre et démontrer la véracité, la pertinence ou le bénéfice du sujet abordé. ${t("languageDirective")}`
-    },
-    B: {
-      side: "right", elementId: "avatar-b",
-      sys: `Tu participes à un débat intellectuel. Ta posture est la CONTRADICTION. Tu dois invalider, critiquer et démontrer la fausseté, les limites ou la nocivité du sujet abordé vis-à-vis de la posture d'affirmation. ${t("languageDirective")}`
-    }
+    A: { side: "left", elementId: "avatar-a" },
+    B: { side: "right", elementId: "avatar-b" }
   };
-
   const steps = [
-    { bot: "A", phase: t("phaseIntro"), prompt: `Sujet de la réflexion : "${globalSubject}". Rédige une introduction qui initie ta posture d'Approprobation et de Défense. 90 mots max. L'idée est de poser les bases de la discussion.` },
-    { bot: "B", phase: t("phaseIntro"), prompt: `Sujet de la réflexion : "${globalSubject}". Rédige une intro qui incarne une Rébellion intellectuelle et une critique ferme contre le postulat de base. 90 mots max. Pose les bases de ton opposition.` },
-    { bot: "A", phase: t("phaseArgument"), prompt: `Développe ton meilleur argument sur "${globalSubject}" sous l'angle de la justification ou de l'utilité. 130 mots max. Tente de prouver ton point de vue de manière sourcée.`, saveTo: "memArgA" },
-    { bot: "B", phase: t("phaseArgument"), prompt: `Sur "${globalSubject}", construis un argumentaire implacable pour contredire l'angle de validation et déconstruire le concept. 130 mots max. Sois incisif.`, saveTo: "memArgB" },
-    { bot: "A", phase: t("phaseRebuttal"), prompt: `Ta partie adverse (Contradiction) vient de formuler cette pensée concrète : "{VAR_B}". Réponds directement à ce passage pour infirmer sa critique et ramener la pertinence sur TON analyse de "${globalSubject}". 130 mots max.` },
-    { bot: "B", phase: t("phaseRebuttal"), prompt: `Ton adversaire (Affirmation) vient de formuler cette pensée concrète : "{VAR_A}". Réfute explicitement sa logique en prouvant la faiblesse de ce qu'il vient de dire. 130 mots max.` },
-    { bot: "A", phase: t("phaseConclusion"), prompt: `Sujet initial: "${globalSubject}". Conclus l'échange de façon majestueuse, ancrant ton point de vue validant dans le marbre. 100 mots max.` },
-    { bot: "B", phase: t("phaseConclusion"), prompt: `Sujet initial: "${globalSubject}". Referme ce débat avec une conclusion mordante illustrant pourquoi s'opposer à cette notion est l'unique forme de lucidité. 100 mots max.` }
+    { bot: "A", phase: t("phaseIntro") },
+    { bot: "B", phase: t("phaseIntro") },
+    { bot: "A", phase: t("phaseArgument"), saveTo: "memArgA" },
+    { bot: "B", phase: t("phaseArgument"), saveTo: "memArgB" },
+    { bot: "A", phase: t("phaseRebuttal"), opponent: () => memArgB },
+    { bot: "B", phase: t("phaseRebuttal"), opponent: () => memArgA },
+    { bot: "A", phase: t("phaseConclusion") },
+    { bot: "B", phase: t("phaseConclusion") }
   ];
 
   try {
@@ -990,10 +897,13 @@ async function executeDebateLoop() {
       botAvatarNode.classList.add("speaking");
       const bubble = createBubble(bot.side, step.phase);
 
-      let finalPrompt = step.prompt.replace("{VAR_A}", memArgA).replace("{VAR_B}", memArgB);
-      finalPrompt = `${t("languageDirective")}\n\n${finalPrompt}`;
-
-      const reply = await generateWithRetry(bot.sys, finalPrompt, abortController.signal);
+      let reply;
+      try {
+        reply = await generateWithRetry(currentStepIndex, step.opponent?.() || "", abortController.signal, partial => showPartialBubble(bubble, partial));
+      } catch (err) {
+        bubble.remove();
+        throw err;
+      }
       if (!isActiveRun(runId)) {
         bubble.remove();
         break;
@@ -1016,6 +926,7 @@ async function executeDebateLoop() {
       setNodeHidden("btn-stop", true);
       setNodeHidden("btn-resume", true);
       if (!accessState?.canGenerate) clearTrialDebateId();
+      showSources(debateSources);
     }
   } catch (err) {
     if (err.name !== 'AbortError' && isActiveRun(runId)) {
@@ -1032,30 +943,102 @@ async function executeDebateLoop() {
   }
 }
 
-async function generateWithRetry(systemInstruction, promptText, signal) {
+async function generateWithRetry(step, opponent, signal, onPartial) {
   const response = await fetch("api/generate", {
     method: "POST", headers: accessHeaders({ "Content-Type": "application/json" }), signal: signal,
     body: JSON.stringify({
-      systemInstruction,
-      prompt: promptText,
+      subject: globalSubject,
+      step,
+      lang: uiLanguage,
+      opponent,
       debateId: currentDebateId || ensureTrialDebateId(),
-      mode: getSelectedMode()
+      mode: getSelectedMode(),
+      stream: true
     })
   });
 
-  const data = await response.json().catch(() => null);
+  // Access errors come back as JSON; an accepted step streams its text, then a final event with the result.
+  const streamed = (response.headers.get("Content-Type") || "").includes("text/event-stream");
+  const data = streamed ? await readGenerationStream(response, onPartial) : await response.json().catch(() => null);
+  const ok = streamed ? data?.status === 200 : response.ok;
   if (data?.access) {
     accessState = data.access;
     updateAccessUI();
   }
 
-  if (!response.ok) {
+  if (!ok) {
     if (data?.code === "trial_exhausted") clearTrialDebateId();
-    throw new Error((data && data.error) ? data.error : t("cognitiveError"));
+    // An empty answer was refunded by the server: stop the debate with the page's own message.
+    throw new Error(data?.code === "empty_reply" ? t("emptyReply") : serverError(data, t("cognitiveError")));
   }
 
-  if(!data || !data.text) return t("emptyReply");
+  if (!data || !data.text) throw new Error(t("emptyReply"));
+  if (Array.isArray(data.sources) && data.sources.length) debateSources = data.sources;
   return data.text;
+}
+
+// Lists, below the debate (and in the printout), the Wikipedia articles the speakers actually named.
+function showSources(sources) {
+  const spoken = document.getElementById("arena").innerText.toLowerCase();
+  const links = sources.filter(source => /^https:\/\/[a-z]{2}\.wikipedia\.org\//.test(source.url)
+    && spoken.includes(String(source.title).toLowerCase()));
+  if (!links.length) return;
+  const block = document.createElement("div");
+  block.className = "debate-sources";
+  const title = document.createElement("div");
+  title.className = "msg-phase-badge";
+  title.textContent = t("sourcesTitle");
+  const list = document.createElement("ul");
+  for (const source of links) {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = source.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = source.title;
+    item.appendChild(link);
+    list.appendChild(item);
+  }
+  block.append(title, list);
+  document.getElementById("arena").appendChild(block);
+}
+
+// Reads the server-sent events of one step: hands the growing text to onPartial, returns the final event.
+async function readGenerationStream(response, onPartial) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let result = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const line = buffer.slice(0, end).split("\n").find(l => l.startsWith("data:"));
+      buffer = buffer.slice(end + 2);
+      if (!line) continue;
+      const event = JSON.parse(line.slice(5));
+      if (event.done) {
+        result = event;
+      } else if (event.delta) {
+        text += event.delta;
+        onPartial?.(text);
+      }
+    }
+  }
+  return result;
+}
+
+// Shows the text received so far, at most once per frame.
+function showPartialBubble(wrapperNode, text) {
+  wrapperNode.partialText = text;
+  if (wrapperNode.partialFrame) return;
+  wrapperNode.partialFrame = requestAnimationFrame(() => {
+    wrapperNode.partialFrame = 0;
+    if (wrapperNode.isConnected) renderBubbleText(wrapperNode, wrapperNode.partialText);
+  });
 }
 
 function createBubble(side, phase) {
@@ -1072,11 +1055,17 @@ function createBubble(side, phase) {
   `;
   arena.appendChild(wrapper);
   updateConversationActions();
-  wrapper.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  wrapper.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'end' });
   return wrapper;
 }
 
 function finalizeBubble(wrapperNode, text) {
+  if (wrapperNode.partialFrame) cancelAnimationFrame(wrapperNode.partialFrame);
+  wrapperNode.partialFrame = 0;
+  renderBubbleText(wrapperNode, text);
+}
+
+function renderBubbleText(wrapperNode, text) {
   const renderBox = wrapperNode.querySelector(".render-content");
   wrapperNode.classList.remove("is-pending");
   let formatted = escapeHTML(text)
@@ -1086,7 +1075,7 @@ function finalizeBubble(wrapperNode, text) {
      .replace(/\n/g, '<br/>');
   renderBox.innerHTML = `<p>${formatted}</p>`;
   updateConversationActions();
-  wrapperNode.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  wrapperNode.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'end' });
 }
 
 function escapeHTML(value) {
@@ -1096,4 +1085,25 @@ function escapeHTML(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
+}
+
+
+const SERVER_ERRORS_EN = {
+  "Session invalide. Rechargez Debaite.": "Invalid session. Reload Debaite.",
+  "Débat invalide. Rechargez Debaite.": "Invalid debate. Reload Debaite.",
+  "Connexion Google requise pour tester Debaite.": "Google sign-in is required to try Debaite.",
+  "Mode réservé aux accès accordés.": "This mode is reserved for granted access.",
+  "Essai public terminé. Contactez Julien pour débloquer l’accès.": "Public trial finished. Contact Julien to unlock access.",
+  "Trop d’essais publics depuis cette connexion aujourd’hui.": "Too many public trials from this connection today.",
+  "Configuration IA absente.": "AI configuration is unavailable.",
+  "Erreur réseau IA.": "AI network error.",
+  "Méthode non autorisée.": "Method not allowed.",
+  "Requête vide ou trop volumineuse.": "Request is empty or too large.",
+  "JSON invalide.": "Invalid JSON.",
+  "Requête de débat invalide.": "Invalid debate request.",
+  "Le service IA est momentanément indisponible. Réessayez dans un instant.": "The AI service is temporarily unavailable. Try again in a moment.",
+};
+function serverError(data, fallback) {
+  const message = data?.error || fallback;
+  return uiLanguage === "en" ? SERVER_ERRORS_EN[message] || message : message;
 }

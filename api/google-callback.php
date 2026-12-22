@@ -40,6 +40,6 @@ try {
 
     debaite_redirect_home('google-ok');
 } catch (Throwable) {
-    unset($_SESSION['google_email'], $_SESSION['google_name']);
+    unset($_SESSION['google_email'], $_SESSION['google_name'], $_SESSION['google_sub']);
     debaite_redirect_home('google-error');
 }
