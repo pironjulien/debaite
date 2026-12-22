@@ -45,8 +45,9 @@ to help students write stronger essays by seeing the best case for both sides.
 php -S localhost:8000
 ```
 
-Then open http://localhost:8000. The interface loads without configuration; debates need the runtime values below in a
-local `.env` file (never committed).
+Then open http://localhost:8000. This shows the interface only: PHP's built-in server ignores `.htaccess`, which maps
+the API routes. Debates need Apache with `mod_rewrite`, the project served under `/debaite/`, and the runtime values
+below in a local `.env` file (never committed).
 
 <details>
 <summary><b>Required runtime configuration</b></summary>
