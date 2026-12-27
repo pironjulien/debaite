@@ -1,75 +1,75 @@
 # Changelog
 
-## 2026-12-22 — Code de la version en ligne
+## 2026-12-22 — Code of the live version
 
-- Le dépôt reprend le code actuel de https://julienpiron.fr/debaite/ : consignes des huit interventions rédigées par
-  le serveur, sources Wikipédia, réponses diffusées au fil de l'eau, modèles gratuits d'OpenRouter avec relais vers les
-  autres fournisseurs configurés, étape d'essai rendue en cas d'échec.
-- Paiement et crédits retirés (`api/checkout.php`, `api/stripe-webhook.php`) : Debaite est une démonstration gratuite et
-  non commerciale.
-- Page anglaise `index.en.html`, images adaptées à la taille de l'écran, polices incluses (plus d'appel à Google Fonts).
-- Tests du quota, de l'accès et de la génération (`tests/test_debaite.py`), lancés par `test.ps1` et par la CI.
+- The repository takes the current code of https://julienpiron.fr/debaite/: instructions for the eight speeches written
+  by the server, Wikipedia sources, answers streamed as they are written, free OpenRouter models with fallback to the
+  other configured providers, trial step given back on failure.
+- Payment and credits removed (`api/checkout.php`, `api/stripe-webhook.php`): Debaite is a free, non-commercial
+  demonstration.
+- English page `index.en.html`, images adapted to the screen size, bundled fonts (no more calls to Google Fonts).
+- Tests of the quota, access and generation (`tests/test_debaite.py`), run by `test.ps1` and by the CI.
 
-## 2026-11-27 — CI : retrait de TruffleHog
+## 2026-11-27 — CI: TruffleHog removed
 
-- Étape TruffleHog retirée du workflow `Security` : Gitleaks (CI et barrière pre-push locale) et la détection de
-  secrets de GitHub couvrent déjà les secrets.
+- TruffleHog step removed from the `Security` workflow: Gitleaks (CI and local pre-push gate) and GitHub's secret
+  detection already cover secrets.
 
-## 2026-10-31 — Retour de Scorecard et CodeQL
+## 2026-10-31 — Scorecard and CodeQL restored
 
-- Le soir même, OpenSSF Scorecard (workflow et badge du README) et l'analyse CodeQL de GitHub (configuration par défaut) sont rétablis et restent actifs.
+- That same evening, OpenSSF Scorecard (workflow and README badge) and GitHub's CodeQL analysis (default setup) are restored and remain active.
 
-## 2026-10-31 — Retrait de Scorecard et CodeQL
+## 2026-10-31 — Scorecard and CodeQL removed
 
-- OpenSSF Scorecard (workflow et badge du README) et l'analyse CodeQL de GitHub retirés. Restent les contrôles de la CI et Dependabot.
+- OpenSSF Scorecard (workflow and README badge) and GitHub's CodeQL analysis removed. The CI checks and Dependabot remain.
 
-## 2026-10-28 — Politique de sécurité
+## 2026-10-28 — Security policy
 
-- `SECURITY.md` : signalement privé par GitHub, délais de réponse et de correction, publication en avis de sécurité.
+- `SECURITY.md`: private reporting through GitHub, response and fix times, publication as security advisories.
 
-## 2026-10-20 — Chaîne d'approvisionnement GitHub
+## 2026-10-20 — GitHub supply chain
 
-- Actions GitHub épinglées par empreinte (SHA + version en commentaire), checkout sans identifiants persistés ;
-  zizmor sans trouvaille moyenne ni haute.
-- Dependabot rétabli avec un délai de 7 jours (cooldown) et un regroupement des mises à jour : GitHub Actions.
-- Workflow OpenSSF Scorecard et badge dans le README.
-- `test.ps1` : contrôle local hors ligne (syntaxe JavaScript et PHP, comme la CI).
+- GitHub Actions pinned by hash (SHA + version in a comment), checkout without persisted credentials;
+  no medium or high zizmor finding.
+- Dependabot restored with a 7-day cooldown and grouped updates: GitHub Actions.
+- OpenSSF Scorecard workflow and badge in the README.
+- `test.ps1`: offline local check (JavaScript and PHP syntax, like the CI).
 
-## 2026-10-14 — Automatisations GitHub allégées
+## 2026-10-14 — Lighter GitHub automation
 
-- Mises à jour Dependabot automatiques retirées (`.github/dependabot.yml`) ; les alertes de faille
-  GitHub restent actives.
+- Automatic Dependabot updates removed (`.github/dependabot.yml`); GitHub vulnerability alerts
+  remain active.
 
 ## 2026-07-23
 
-- Passage des mises à jour GitHub Actions de Dependabot à un rythme mensuel,
-  regroupées dans une seule PR au maximum.
+- Dependabot updates of GitHub Actions moved to a monthly schedule,
+  grouped in a single PR at most.
 
 ## 2026-06-19 - Publication-ready source
 
-- Resynchronisation du miroir public avec la version live : crédits, paiement, modes d'intelligence, reflet automatique, effet souris et corrections d'état sans secrets embarqués.
-- Ajout d'une CI GitHub Actions pour verifier la syntaxe JavaScript et PHP a chaque push.
-- Ajout d'une politique de securite, de Dependabot et d'un scan GitHub Actions Gitleaks/TruffleHog hebdomadaire.
-- Resynchronisation du depot autonome avec la version vivante de `julienpiron.fr/debaite`.
-- Ajout du flux Google OAuth, de la session serveur et de la logique d'essai unique.
-- Retrait des anciens scripts locaux de deploiement OVH/SFTP et des assets obsoletes.
-- Ajout d'une licence source available avec permission ecrite obligatoire.
-- Remplacement de la licence maison par la licence connue PolyForm Strict 1.0.0.
-- Remplacement par GNU AGPLv3 pour utiliser une licence reconnue par GitHub et moins permissive que MIT.
-- Mise a jour du README pour documenter les variables serveur sans exposer de secret.
+- Public mirror resynchronised with the live version: credits, payment, intelligence modes, automatic reflection, mouse effect and state fixes, with no embedded secrets.
+- Added a GitHub Actions CI to check JavaScript and PHP syntax on every push.
+- Added a security policy, Dependabot and a weekly Gitleaks/TruffleHog GitHub Actions scan.
+- Standalone repository resynchronised with the live version of `julienpiron.fr/debaite`.
+- Added the Google OAuth flow, the server session and the single-trial logic.
+- Removed the old local OVH/SFTP deployment scripts and obsolete assets.
+- Added a source-available licence with mandatory written permission.
+- Replaced the in-house licence with the well-known PolyForm Strict 1.0.0 licence.
+- Replaced it with GNU AGPLv3 to use a licence recognised by GitHub and less permissive than MIT.
+- Updated the README to document the server variables without exposing any secret.
 
 ## 2026-06-19
 
-- Migration de la source canonique vers le dossier `debaite/` du repo `julienpiron.fr`.
-- Remplacement du relais Gemini par DeepSeek (`deepseek-v4-flash` par défaut).
-- Ajout du backend PHP de production `api/generate.php`.
-- Ajout d'une protection Apache Basic Auth pour l'utilisateur `admin`.
-- Utilisation d'un mot de passe admin dédié à Debaite dans NexusSecure.
-- Ajout du déploiement SFTP OVH vers le dossier `www/debaite` avec secrets générés hors Git.
-- Retrait des clés Gemini du code navigateur.
-- Ajout d'un relais serveur local `/api/generate` basé sur `DEEPSEEK_API_KEY`.
-- Sécurisation de l'affichage des réponses IA contre l'injection HTML.
-- Correction du débordement horizontal sur mobile.
-- Remplacement du fond PNG ignoré par une version WebP suivie par Git.
-- Correction du libellé du modèle affiché dans l'interface.
-- Mise à jour de la documentation de lancement et de déploiement.
+- Canonical source moved to the `debaite/` folder of the `julienpiron.fr` repository.
+- Gemini relay replaced with DeepSeek (`deepseek-v4-flash` by default).
+- Added the production PHP backend `api/generate.php`.
+- Added Apache Basic Auth protection for the `admin` user.
+- Use of an admin password dedicated to Debaite in NexusSecure.
+- Added OVH SFTP deployment to the `www/debaite` folder, with secrets generated outside Git.
+- Gemini keys removed from the browser code.
+- Added a local server relay `/api/generate` based on `DEEPSEEK_API_KEY`.
+- Display of AI answers secured against HTML injection.
+- Fixed the horizontal overflow on mobile.
+- Ignored PNG background replaced with a WebP version tracked by Git.
+- Fixed the model label shown in the interface.
+- Updated the launch and deployment documentation.
