@@ -5,8 +5,9 @@
 - Anthropic: the answer is read from the text blocks of the response, no longer from its first block, which can be a
   thinking block. Up-front thinking is turned off in the modes without reasoning.
 - In the reasoning modes, `max_tokens` leaves more room for the reasoning.
-- A speech cut by the token limit counts as a failure: the next provider writes it again, and the page drops the cut
-  text.
+- A speech cut by the token limit or by the time limit counts as a failure: the next provider writes it again, and the
+  page drops the cut text. The reasoning modes have 90 seconds per provider instead of 60, and no provider starts too
+  late to finish.
 - Reasoning received from a model counts as activity: only a model that sends nothing for 12 seconds is abandoned.
 - DeepSeek: `deepseek-flash` replaces the retired name `deepseek-v4-flash`.
 - Outside local development, the API refuses to run without `DEBAITE_APP_SECRET` (HTTP 503) instead of falling back to

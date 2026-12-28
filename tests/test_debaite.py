@@ -354,6 +354,25 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual({path: call.communicate(timeout=60)[0] for path, call in calls.items()},
                          {**{f'/{field}': 'Texte' for field in fields}, '/stalled': 'Test: silent for 12 s'})
 
+    def test_an_answer_cut_by_its_time_limit_goes_to_the_next_provider(self):
+        # Reasoning, then a text still being written when the time is up: never served as a whole speech.
+        port = self.provider({'/slow': [(0, self.event({'reasoning_content': 'x'})), (1, self.event({'content': 'Coupé'})),
+                                        (5, self.event({'content': ' tard'}, 'stop'))]})
+        code = f"$slow = fn($m, $s, $p, $d) => chat_completion_text('Test', 'http://127.0.0.1:{port}/slow', 'k', [], [], $d, 3); "
+        code += "$ok = function ($m, $s, $p, $d) { $d('Complet.'); return 'Complet.'; }; "
+        code += "$seen = ''; $on = function ($x) use (&$seen) { $seen .= $x; }; $restart = function () use (&$seen) { $seen .= '|'; }; "
+        code += "[$text, $failures, , $used] = debaite_run_providers(['Slow' => $slow, 'OK' => $ok], debaite_generation_mode('think'), 's', 'p', $on, $restart); "
+        code += "echo json_encode([$text, $failures, $used, $seen], JSON_UNESCAPED_UNICODE);"
+        self.assertEqual(json.loads(self.gen(code).stdout),
+                         ['Complet.', ['Slow: Test: answer not finished in 3 s'], 'OK', 'Coupé|Complet.'])
+
+    def test_the_cascade_ends_before_php_fpm_kills_the_request(self):
+        code = "$down = function () { usleep(200000); throw new RuntimeException('down'); }; $ok = fn() => 'Texte'; "
+        code += "$mode = debaite_generation_mode('think'); "
+        code += "[$text, $failures] = debaite_run_providers(['A' => $down, 'B' => $ok], $mode, 's', 'p', null, null, 0.1); "
+        code += "echo json_encode([$text, $failures, LAST_PROVIDER_START_SECONDS + answer_timeout($mode) < 300]);"
+        self.assertEqual(json.loads(self.gen(code).stdout), ['', ['A: down', 'B: not tried, no time left'], True])
+
     def test_openrouter_sends_the_reasoning_it_is_asked_for(self):
         # Without it, a model that reasons for long looks like a silent one.
         code = "echo json_encode(array_map(fn($id) => build_openrouter_body('m', debaite_generation_mode($id), 's', 'p')['reasoning'], ['fast', 'think']));"

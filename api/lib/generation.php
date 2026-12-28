@@ -26,6 +26,14 @@ const HIGH_EFFORT_TOKEN_MARGIN = 4000;
 // next model takes over: long enough for the best model to answer when it is merely busy, short enough that a stalled
 // one does not hold the debate.
 const FIRST_TOKEN_TIMEOUT_SECONDS = 12;
+// The longest wait for a whole answer; reasoning at high effort takes longer.
+const ANSWER_TIMEOUT_SECONDS = 60;
+const HIGH_EFFORT_ANSWER_TIMEOUT_SECONDS = 90;
+// No provider starts later than this: the last one still ends before PHP-FPM kills the request (300 s), so a failed
+// step is always given back.
+const LAST_PROVIDER_START_SECONDS = 180;
+// CURLE_OPERATION_TIMEDOUT, which PHP only defines when it has cURL.
+const CURL_TIMED_OUT = 28;
 const STREAM_FLUSH_SECONDS = 0.15;
 const STREAM_FLUSH_PADDING = 4096;
 const MAX_SUBJECT_CHARS = 300;
@@ -213,12 +221,21 @@ function debaite_providers(): array
     $deepseekKey = debaite_config_value('DEEPSEEK_API_KEY');
     if ($deepseekKey !== '') {
         $providers['DeepSeek'] = static fn(array $mode, string $system, string $prompt, ?callable $onDelta): string
-            => chat_completion_text('DeepSeek', DEEPSEEK_URL, $deepseekKey, build_deepseek_body($mode, $system, $prompt), [], $onDelta);
+            => chat_completion_text('DeepSeek', DEEPSEEK_URL, $deepseekKey, build_deepseek_body($mode, $system, $prompt), [], $onDelta, answer_timeout($mode));
     }
     return $providers;
 }
 
-/** The answer hit the token limit: the speech is missing or stops mid-sentence, so another provider must write it. */
+/** How long a provider has to finish its answer in this mode. */
+function answer_timeout(array $mode): int
+{
+    return $mode['thinking'] ? HIGH_EFFORT_ANSWER_TIMEOUT_SECONDS : ANSWER_TIMEOUT_SECONDS;
+}
+
+/**
+ * The answer hit the token limit or its time limit: the speech is missing or stops mid-sentence, so another provider
+ * must write it.
+ */
 final class TruncatedAnswerException extends RuntimeException
 {
 }
@@ -227,16 +244,22 @@ final class TruncatedAnswerException extends RuntimeException
  * Tries each provider in turn until one gives a non-empty answer. Returns [text, failures, emptyReply, provider]:
  * emptyReply says a provider answered with nothing (refunded as empty_reply rather than upstream_error), provider
  * names the one that answered ('' if none). A provider whose connection is cut mid-answer keeps what it already
- * streamed, since the visitor is reading it; an answer cut by the token limit is dropped. $onRestart is called when
- * another provider starts over: what $onDelta received before no longer counts.
+ * streamed, since the visitor is reading it; an answer cut by the token limit or by its time limit is dropped.
+ * $onRestart is called when another provider starts over: what $onDelta received before no longer counts. No provider
+ * starts after $lastStart seconds.
  */
-function debaite_run_providers(array $providers, array $mode, string $system, string $prompt, ?callable $onDelta = null, ?callable $onRestart = null): array
+function debaite_run_providers(array $providers, array $mode, string $system, string $prompt, ?callable $onDelta = null, ?callable $onRestart = null, float $lastStart = LAST_PROVIDER_START_SECONDS): array
 {
+    $started = microtime(true);
     $text = '';
     $failures = [];
     $emptyReply = false;
     $used = '';
     foreach ($providers as $name => $generate) {
+        if ($failures !== [] && microtime(true) - $started > $lastStart) {
+            $failures[] = $name . ': not tried, no time left';
+            break;
+        }
         if ($failures !== [] && $onRestart !== null) {
             $onRestart();
         }
@@ -341,7 +364,7 @@ function openrouter_text(string $apiKey, string $model, array $mode, string $sys
     return chat_completion_text('OpenRouter', OPENROUTER_URL, $apiKey, $body, [
         'HTTP-Referer: https://julienpiron.fr/debaite/',
         'X-Title: Debaite',
-    ], $onDelta);
+    ], $onDelta, answer_timeout($mode));
 }
 
 function zai_text(string $apiKey, array $mode, string $systemInstruction, string $prompt, ?callable $onDelta = null): string
@@ -356,7 +379,7 @@ function zai_text(string $apiKey, array $mode, string $systemInstruction, string
     if (!$mode['thinking']) {
         $body['temperature'] = 0.8;
     }
-    return chat_completion_text('Z.ai', ZAI_URL, $apiKey, $body, [], $onDelta);
+    return chat_completion_text('Z.ai', ZAI_URL, $apiKey, $body, [], $onDelta, answer_timeout($mode));
 }
 
 function build_deepseek_body(array $mode, string $systemInstruction, string $prompt): array
@@ -432,14 +455,14 @@ final class ChatStreamReader
 
 /**
  * OpenAI-compatible chat completion: the answer text, or an exception naming the provider (TruncatedAnswerException
- * when it hit the token limit). With $onDelta, the answer is streamed and each new piece of text is handed to it as it
+ * when it hit the token limit, or $timeout in the middle of its text). With $onDelta, the answer is streamed and each new piece of text is handed to it as it
  * arrives.
  */
-function chat_completion_text(string $provider, string $url, string $apiKey, array $body, array $extraHeaders = [], ?callable $onDelta = null): string
+function chat_completion_text(string $provider, string $url, string $apiKey, array $body, array $extraHeaders = [], ?callable $onDelta = null, int $timeout = ANSWER_TIMEOUT_SECONDS): string
 {
     $headers = array_merge(['Authorization: Bearer ' . $apiKey, 'Content-Type: application/json'], $extraHeaders);
     if ($onDelta === null) {
-        [$status, $responseBody] = http_request($url, $headers, $body);
+        [$status, $responseBody] = http_request($url, $headers, $body, null, $timeout);
         $response = json_decode($responseBody, true);
         if ($status < 200 || $status >= 300) {
             throw new RuntimeException($provider . ' HTTP ' . $status . ': ' . upstream_error($response));
@@ -455,10 +478,13 @@ function chat_completion_text(string $provider, string $url, string $apiKey, arr
     $reader = new ChatStreamReader($onDelta);
     $stalled = static fn(): bool => $reader->text === '' && microtime(true) - $reader->lastActivity > FIRST_TOKEN_TIMEOUT_SECONDS;
     try {
-        [$status, $errorBody] = http_request($url, $headers, $body, $reader->feed(...), 60, $stalled);
+        [$status, $errorBody] = http_request($url, $headers, $body, $reader->feed(...), $timeout, $stalled);
     } catch (RuntimeException $error) {
         if ($stalled()) {
             throw new RuntimeException($provider . ': silent for ' . FIRST_TOKEN_TIMEOUT_SECONDS . ' s');
+        }
+        if ($error->getCode() === CURL_TIMED_OUT) {
+            throw new TruncatedAnswerException($provider . ': answer not finished in ' . $timeout . ' s');
         }
         throw $error;
     }
@@ -515,7 +541,7 @@ function anthropic_text(string $apiKey, array $mode, string $systemInstruction, 
         'x-api-key: ' . $apiKey,
         'anthropic-version: 2023-06-01',
         'Content-Type: application/json',
-    ], build_anthropic_body($mode, $systemInstruction, $prompt));
+    ], build_anthropic_body($mode, $systemInstruction, $prompt), null, answer_timeout($mode));
     $response = json_decode($responseBody, true);
     if ($status < 200 || $status >= 300) {
         throw new RuntimeException('Anthropic HTTP ' . $status . ': ' . upstream_error($response));
@@ -526,7 +552,8 @@ function anthropic_text(string $apiKey, array $mode, string $systemInstruction, 
 /**
  * GET (no body) or POST of a JSON body; returns [HTTP status, response body]. With $onData, a successful
  * response body goes to it chunk by chunk instead (only an error body is returned). $shouldAbort, polled while
- * the request runs (with cURL), stops it when it returns true. Throws on a network failure or an abort.
+ * the request runs (with cURL), stops it when it returns true. Throws on a network failure or an abort,
+ * with cURL's error number as the code.
  */
 function http_request(string $url, array $headers, ?array $requestBody, ?callable $onData = null, int $timeout = 60, ?callable $shouldAbort = null): array
 {
@@ -566,10 +593,11 @@ function http_request(string $url, array $headers, ?array $requestBody, ?callabl
         $ok = curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $error = curl_error($ch);
+        $errorNumber = curl_errno($ch);
         curl_close($ch);
 
         if ($ok === false) {
-            throw new RuntimeException($error ?: 'Erreur réseau IA.');
+            throw new RuntimeException($error ?: 'Erreur réseau IA.', $errorNumber);
         }
         return [$status, $responseBody];
     }
