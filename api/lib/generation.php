@@ -17,8 +17,8 @@ const MODEL_LIST_TTL_SECONDS = 86400;
 const ZAI_URL = 'https://api.z.ai/api/paas/v4/chat/completions';
 const DEFAULT_ZAI_MODEL = 'glm-4.5-flash';
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
-const DEFAULT_DEEPSEEK_MODEL = 'deepseek-v4-flash';
-// Free models often reason before answering, and that reasoning counts in max_tokens.
+const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+// A model that reasons before answering (free models often do) counts that reasoning in max_tokens.
 const REASONING_TOKEN_MARGIN = 1500;
 // A streamed answer with no text after this long counts as a failure and the next model takes over: long enough for
 // the best model to answer when it is merely busy, short enough that a stalled one does not hold the debate.
@@ -346,7 +346,7 @@ function build_deepseek_body(array $mode, string $systemInstruction, string $pro
         'model' => $mode['model'] ?: DEFAULT_DEEPSEEK_MODEL,
         'messages' => chat_messages($systemInstruction, $prompt),
         'thinking' => ['type' => $mode['thinking'] ? 'enabled' : 'disabled'],
-        'max_tokens' => $mode['maxTokens'],
+        'max_tokens' => $mode['maxTokens'] + ($mode['thinking'] ? REASONING_TOKEN_MARGIN : 0),
         'stream' => false,
     ];
     if ($mode['thinking']) {
@@ -433,24 +433,47 @@ function chat_completion_text(string $provider, string $url, string $apiKey, arr
     return $reader->text;
 }
 
+function build_anthropic_body(array $mode, string $systemInstruction, string $prompt): array
+{
+    $body = [
+        'model' => DEFAULT_ANTHROPIC_MODEL,
+        'max_tokens' => $mode['maxTokens'] + ($mode['thinking'] ? REASONING_TOKEN_MARGIN : 0),
+        // Claude Sonnet 5.5 thinks unless told otherwise, and refuses "disabled": "between_tools" is its off setting.
+        'thinking' => ['type' => $mode['thinking'] ? 'adaptive' : 'between_tools'],
+        'system' => $systemInstruction,
+        'messages' => [['role' => 'user', 'content' => $prompt]],
+    ];
+    if ($mode['thinking']) {
+        $body['output_config'] = ['effort' => $mode['reasoningEffort'] ?: 'high'];
+    }
+    return $body;
+}
+
+/** The answer in an Anthropic response: its text blocks only, since thinking blocks can come before them. */
+function anthropic_answer(mixed $response): string
+{
+    $blocks = is_array($response) ? ($response['content'] ?? []) : [];
+    $text = '';
+    foreach (is_array($blocks) ? $blocks : [] as $block) {
+        if (is_array($block) && ($block['type'] ?? '') === 'text' && is_string($block['text'] ?? null)) {
+            $text .= $block['text'];
+        }
+    }
+    return $text;
+}
+
 function anthropic_text(string $apiKey, array $mode, string $systemInstruction, string $prompt): string
 {
     [$status, $responseBody] = http_request(ANTHROPIC_URL, [
         'x-api-key: ' . $apiKey,
         'anthropic-version: 2023-06-01',
         'Content-Type: application/json',
-    ], [
-        'model' => DEFAULT_ANTHROPIC_MODEL,
-        'max_tokens' => (int)($mode['maxTokens'] ?? 1024) ?: 1024,
-        'system' => $systemInstruction,
-        'messages' => [['role' => 'user', 'content' => $prompt]],
-    ]);
+    ], build_anthropic_body($mode, $systemInstruction, $prompt));
     $response = json_decode($responseBody, true);
     if ($status < 200 || $status >= 300) {
         throw new RuntimeException('Anthropic HTTP ' . $status . ': ' . upstream_error($response));
     }
-    $text = is_array($response) ? ($response['content'][0]['text'] ?? '') : '';
-    return is_string($text) ? $text : '';
+    return anthropic_answer($response);
 }
 
 /**

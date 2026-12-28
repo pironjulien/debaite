@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -115,6 +116,28 @@ class DebaiteTests(unittest.TestCase):
         code += "catch (DebaiteAccessException $e) { echo $first . ':' . $e->reason; }"
         self.assertEqual(self.php(code).stdout, 'csrf:google_required')
 
+    def session_endpoint(self, host, **env):
+        """The session endpoint as a web server runs it (php-cgi), from a copy of the API without any .env file."""
+        site = Path(self.directory.name) / 'site'
+        shutil.copytree(Path(ACCESS).parents[1], site / 'api', dirs_exist_ok=True)
+        script = str(site / 'api/session.php')
+        inherited = {key: value for key, value in self.env.items() if key != 'DEBAITE_APP_SECRET'}
+        result = subprocess.run(['php-cgi', '-d', f'session.save_path={self.directory.name}'], capture_output=True,
+                                env={**inherited, 'REDIRECT_STATUS': '200', 'REQUEST_METHOD': 'GET', 'HTTP_HOST': host,
+                                     'SCRIPT_FILENAME': script, 'SCRIPT_NAME': '/debaite/api/session.php', **env})
+        headers, _, body = result.stdout.decode('utf-8').replace('\r\n', '\n').partition('\n\n')
+        status = re.search(r'^Status: (\d+)', headers, re.MULTILINE)
+        return int(status[1]) if status else 200, json.loads(body)
+
+    def test_only_local_development_runs_without_an_app_secret(self):
+        # Another secret of the server must not stand in for the missing one.
+        status, body = self.session_endpoint('debaite.example', DEEPSEEK_API_KEY='test-key')
+        self.assertEqual((status, body), (503, {'error': 'Configuration Debaite absente.'}))
+        for host, env in (('debaite.example', {'DEBAITE_APP_SECRET': 'isolated-test-secret'}), ('localhost:8080', {})):
+            with self.subTest(host=host):
+                status, body = self.session_endpoint(host, **env)
+                self.assertEqual((status, body['access']['authenticated']), (200, False))
+
 
 class FreeDemoTests(unittest.TestCase):
     """Owner decision: Debaite is a free, non-commercial demo. No price, payment route or credit sale may return."""
@@ -217,6 +240,28 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), [
             'OpenRouter nvidia/nemotron-3-ultra-550b-a55b:free', 'OpenRouter recursive/flint-v1.0:free',
             'OpenRouter openrouter/free', 'Z.ai'])
+
+    def test_claude_answer_skips_thinking_blocks(self):
+        answers = [
+            {'content': [{'type': 'thinking', 'thinking': '', 'signature': 'x'}, {'type': 'text', 'text': 'Bon'},
+                         {'type': 'text', 'text': 'jour'}]},
+            {'content': [{'type': 'text', 'text': 'Seul'}]},
+            {'content': [{'type': 'thinking', 'thinking': '', 'signature': 'x'}]},
+            {'content': []}, None]
+        code = f"echo json_encode(array_map(anthropic_answer(...), json_decode({json.dumps(json.dumps(answers))}, true)));"
+        self.assertEqual(json.loads(self.gen(code).stdout), ['Bonjour', 'Seul', '', '', ''])
+
+    def test_reasoning_is_off_or_has_its_own_token_margin(self):
+        code = "$out = []; foreach (['fast', 'think', 'expert', 'expert_think'] as $id) { $m = debaite_generation_mode($id); "
+        code += "foreach ([build_anthropic_body($m, 's', 'p'), build_deepseek_body($m, 's', 'p')] as $b) { "
+        code += "$out[$id][] = [$b['model'], $b['thinking']['type'], $b['max_tokens'] - $m['maxTokens'], "
+        code += "$b['output_config']['effort'] ?? $b['reasoning_effort'] ?? null]; } } echo json_encode($out);"
+        claude, flash, pro = 'claude-sonnet-5-5', 'deepseek-flash', 'deepseek-v4-pro'
+        self.assertEqual(json.loads(self.gen(code).stdout), {
+            'fast': [[claude, 'between_tools', 0, None], [flash, 'disabled', 0, None]],
+            'think': [[claude, 'adaptive', 1500, 'high'], [flash, 'enabled', 1500, 'high']],
+            'expert': [[claude, 'between_tools', 0, None], [pro, 'disabled', 0, None]],
+            'expert_think': [[claude, 'adaptive', 1500, 'high'], [pro, 'enabled', 1500, 'high']]})
 
     def test_a_silent_stream_is_abandoned_after_the_first_token_timeout(self):
         # A local server that accepts the request and never answers: the call must give up, not wait 60 s.

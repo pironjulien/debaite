@@ -20,6 +20,12 @@ function debaite_bootstrap(): void
 {
     // Security headers (nosniff, Referrer-Policy, X-Frame-Options) come from the web server (.htaccess).
     // Sending them here as well would duplicate them on every API response.
+    try {
+        debaite_app_secret();
+    } catch (RuntimeException $error) {
+        error_log('Debaite: ' . $error->getMessage());
+        debaite_send_json(503, ['error' => 'Configuration Debaite absente.']);
+    }
     if (session_status() === PHP_SESSION_NONE) {
         session_name('debaite_session');
         session_set_cookie_params([
@@ -107,6 +113,7 @@ function debaite_int_config(string $name, int $default, int $min, int $max): int
     return max($min, min($max, (int)$value));
 }
 
+/** Keys every stored identity. Only local development may run without one: a known key would expose them. */
 function debaite_app_secret(): string
 {
     $secret = debaite_config_value('DEBAITE_APP_SECRET');
@@ -114,9 +121,8 @@ function debaite_app_secret(): string
         return $secret;
     }
 
-    $deepseekKey = debaite_config_value('DEEPSEEK_API_KEY');
-    if ($deepseekKey !== '') {
-        return $deepseekKey;
+    if (!debaite_is_local_development()) {
+        throw new RuntimeException('DEBAITE_APP_SECRET is not set.');
     }
 
     return 'debaite-local-development-secret';
@@ -190,14 +196,14 @@ function debaite_generation_modes(): array
     return [
         'fast' => [
             'id' => 'fast',
-            'model' => 'deepseek-v4-flash',
+            'model' => 'deepseek-flash',
             'thinking' => false,
             'reasoningEffort' => '',
             'maxTokens' => debaite_int_config('DEBAITE_FAST_MAX_TOKENS', 420, 128, 2000),
         ],
         'think' => [
             'id' => 'think',
-            'model' => 'deepseek-v4-flash',
+            'model' => 'deepseek-flash',
             'thinking' => true,
             'reasoningEffort' => 'high',
             'maxTokens' => debaite_int_config('DEBAITE_THINK_MAX_TOKENS', 520, 128, 2400),

@@ -59,7 +59,8 @@ callback is HTTPS by default; on a plain HTTP `localhost`, also set
 
 Configure these values on the server or in a local `.env` file that is never committed.
 
-Required: a random secret, a Google OAuth client, and at least one AI provider key.
+Required: a random secret, a Google OAuth client, and at least one AI provider key. Without `DEBAITE_APP_SECRET`, the
+API answers only on `localhost`.
 
 ```env
 DEBAITE_APP_SECRET=

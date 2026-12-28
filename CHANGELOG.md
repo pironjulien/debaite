@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-29 — Claude answers, DeepSeek model name, required secret
+
+- Anthropic: the answer is read from the text blocks of the response, no longer from its first block, which can be a
+  thinking block. Up-front thinking is turned off in the modes without reasoning.
+- Anthropic and DeepSeek: in the reasoning modes, `max_tokens` leaves room for the reasoning, so it no longer cuts the
+  speech.
+- DeepSeek: `deepseek-flash` replaces the retired name `deepseek-v4-flash`.
+- Outside local development, the API refuses to run without `DEBAITE_APP_SECRET` (HTTP 503) instead of falling back to
+  the DeepSeek key or a public constant.
+
 ## 2026-12-22 — Code of the live version
 
 - The repository takes the current code of https://julienpiron.fr/debaite/: instructions for the eight speeches written
