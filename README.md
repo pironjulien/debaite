@@ -50,7 +50,7 @@ the API routes. Debates need Apache with `mod_rewrite`, PHP 8.1 or later with th
 project served under `/debaite/`, and the runtime values below in a local `.env` file (never committed).
 
 Sign-in is required to debate: in your Google OAuth client, register `<your origin>/debaite/api/google/callback`. The
-callback is HTTPS by default; on a plain HTTP `localhost`, also set
+callback is HTTPS by default; on a plain HTTP `localhost`, also set `DEBAITE_LOCAL=1` and
 `DEBAITE_GOOGLE_REDIRECT_URI=http://localhost/debaite/api/google/callback`. After sign-in the visitor returns to
 `index.html`, the French page: the live site adds its own language selection, which is not part of this repository.
 
@@ -60,7 +60,8 @@ callback is HTTPS by default; on a plain HTTP `localhost`, also set
 Configure these values on the server or in a local `.env` file that is never committed.
 
 Required: a random secret, a Google OAuth client, and at least one AI provider key. Without `DEBAITE_APP_SECRET`, the
-API answers only on `localhost`.
+API refuses to run, except on your own machine: with `DEBAITE_LOCAL=1` it answers requests from the loopback address
+without a secret, and its session cookie works over plain HTTP. Never set `DEBAITE_LOCAL` on a server.
 
 ```env
 DEBAITE_APP_SECRET=
@@ -108,8 +109,9 @@ flowchart LR
 ```
 
 The page only sends the topic, the step and the language: the server writes the instructions of the eight speeches,
-adds Wikipedia extracts, streams the answer, and moves on to the next model when one fails or stays silent for
-12 seconds. A failed step is given back to the trial.
+adds Wikipedia extracts, streams the answer, and moves on to the next model when one fails, hits its token limit
+before the end of the speech, or sends neither text nor reasoning for 12 seconds. A failed step is given back to the
+trial.
 
 What is included:
 

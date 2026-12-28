@@ -68,7 +68,10 @@ if ($stream) {
     debaite_start_stream();
 }
 $onDelta = $stream ? static fn(string $delta) => debaite_stream_event(['delta' => $delta]) : null;
-[$text, $failures, $emptyReply, $provider] = debaite_run_providers($providers, $mode, $systemInstruction, $prompt, $onDelta);
+// The page then drops the text of the failed provider. Sent at once: it also keeps the proxies from seeing an idle
+// connection while several providers are tried in turn.
+$onRestart = $stream ? static fn() => debaite_stream_event(['restart' => true], true) : null;
+[$text, $failures, $emptyReply, $provider] = debaite_run_providers($providers, $mode, $systemInstruction, $prompt, $onDelta, $onRestart);
 if ($failures !== []) {
     error_log('Debaite generate: ' . implode(' | ', $failures));
 }

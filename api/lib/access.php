@@ -41,14 +41,17 @@ function debaite_bootstrap(): void
     }
 }
 
+/**
+ * Local development is declared by the server (DEBAITE_LOCAL=1) and only serves this machine. The Host header proves
+ * nothing, since the visitor writes it, and neither does a loopback address alone, since a local proxy has one.
+ */
 function debaite_is_local_development(): bool
 {
     if (PHP_SAPI === 'cli' || PHP_SAPI === 'cli-server') {
         return true;
     }
-    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
-    $host = preg_replace('/:\d+$/', '', $host) ?? $host;
-    return in_array($host, ['localhost', '127.0.0.1', '[::1]'], true) || str_ends_with($host, '.localhost');
+    return debaite_config_value('DEBAITE_LOCAL') === '1'
+        && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
 }
 
 function debaite_config_value(string $name): string

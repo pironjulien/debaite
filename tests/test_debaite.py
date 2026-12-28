@@ -1,4 +1,5 @@
 """Exercise the real PHP trial quota store in isolated directories, and keep Debaite free of any paid offer."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 
@@ -121,22 +123,36 @@ class DebaiteTests(unittest.TestCase):
         site = Path(self.directory.name) / 'site'
         shutil.copytree(Path(ACCESS).parents[1], site / 'api', dirs_exist_ok=True)
         script = str(site / 'api/session.php')
-        inherited = {key: value for key, value in self.env.items() if key != 'DEBAITE_APP_SECRET'}
+        inherited = {key: value for key, value in self.env.items() if key not in ('DEBAITE_APP_SECRET', 'DEBAITE_LOCAL')}
         result = subprocess.run(['php-cgi', '-d', f'session.save_path={self.directory.name}'], capture_output=True,
                                 env={**inherited, 'REDIRECT_STATUS': '200', 'REQUEST_METHOD': 'GET', 'HTTP_HOST': host,
                                      'SCRIPT_FILENAME': script, 'SCRIPT_NAME': '/debaite/api/session.php', **env})
         headers, _, body = result.stdout.decode('utf-8').replace('\r\n', '\n').partition('\n\n')
         status = re.search(r'^Status: (\d+)', headers, re.MULTILINE)
-        return int(status[1]) if status else 200, json.loads(body)
+        return int(status[1]) if status else 200, json.loads(body), headers
 
     def test_only_local_development_runs_without_an_app_secret(self):
-        # Another secret of the server must not stand in for the missing one.
-        status, body = self.session_endpoint('debaite.example', DEEPSEEK_API_KEY='test-key')
-        self.assertEqual((status, body), (503, {'error': 'Configuration Debaite absente.'}))
-        for host, env in (('debaite.example', {'DEBAITE_APP_SECRET': 'isolated-test-secret'}), ('localhost:8080', {})):
-            with self.subTest(host=host):
-                status, body = self.session_endpoint(host, **env)
+        for host, env in (
+                # Another secret of the server must not stand in for the missing one.
+                ('debaite.example', {'REMOTE_ADDR': '203.0.113.9', 'DEEPSEEK_API_KEY': 'test-key'}),
+                # The visitor writes the Host header, and a local proxy gives every visitor a loopback address.
+                ('localhost', {'REMOTE_ADDR': '203.0.113.9'}),
+                ('localhost', {'REMOTE_ADDR': '127.0.0.1'}),
+                # A development setting left on a server does not open it to other machines.
+                ('localhost', {'REMOTE_ADDR': '203.0.113.9', 'DEBAITE_LOCAL': '1'})):
+            with self.subTest(host=host, **env):
+                status, body, _ = self.session_endpoint(host, **env)
+                self.assertEqual((status, body), (503, {'error': 'Configuration Debaite absente.'}))
+        # With the secret the site runs, and its cookie stays Secure whatever the Host header says.
+        for host, env, secure in (
+                ('debaite.example', {'REMOTE_ADDR': '203.0.113.9', 'DEBAITE_APP_SECRET': 'isolated-test-secret'}, True),
+                ('localhost', {'REMOTE_ADDR': '203.0.113.9', 'DEBAITE_APP_SECRET': 'isolated-test-secret'}, True),
+                ('localhost:8080', {'REMOTE_ADDR': '127.0.0.1', 'DEBAITE_LOCAL': '1'}, False)):
+            with self.subTest(host=host, **env):
+                status, body, headers = self.session_endpoint(host, **env)
                 self.assertEqual((status, body['access']['authenticated']), (200, False))
+                cookie = re.search(r'^Set-Cookie: debaite_session=.*$', headers, re.MULTILINE | re.IGNORECASE)[0]
+                self.assertEqual('; secure' in cookie.lower(), secure, cookie)
 
 
 class FreeDemoTests(unittest.TestCase):
@@ -154,6 +170,7 @@ class FreeDemoTests(unittest.TestCase):
 
 
 GENERATION = (ROOT / 'api/lib/generation.php').as_posix()
+SCRIPT = ROOT / 'script.js'
 
 
 class GenerationTests(unittest.TestCase):
@@ -164,6 +181,34 @@ class GenerationTests(unittest.TestCase):
 
     def gen(self, code):
         return self.php(f"require '{GENERATION}'; " + code)
+
+    @staticmethod
+    def event(delta, finish_reason=None):
+        return 'data: ' + json.dumps({'choices': [{'delta': delta, 'finish_reason': finish_reason}]}) + '\n\n'
+
+    def provider(self, answers):
+        """A local AI provider: each path sends its pieces, (seconds to wait first, text). Returns its port."""
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers['Content-Length']))
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for delay, piece in answers[self.path]:
+                        time.sleep(delay)
+                        self.wfile.write(piece.encode())
+                except OSError:
+                    pass  # The caller gave up, as it does on a silent provider.
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_port
 
     def test_speeches_are_written_by_the_server(self):
         code = "[$s, $p] = debaite_debate_messages('Faut-il  taxer le kérosène ?', 4, 'en', 'Argument A', "
@@ -245,11 +290,37 @@ class GenerationTests(unittest.TestCase):
         answers = [
             {'content': [{'type': 'thinking', 'thinking': '', 'signature': 'x'}, {'type': 'text', 'text': 'Bon'},
                          {'type': 'text', 'text': 'jour'}]},
-            {'content': [{'type': 'text', 'text': 'Seul'}]},
+            {'content': [{'type': 'text', 'text': 'Seul'}], 'stop_reason': 'end_turn'},
             {'content': [{'type': 'thinking', 'thinking': '', 'signature': 'x'}]},
             {'content': []}, None]
         code = f"echo json_encode(array_map(anthropic_answer(...), json_decode({json.dumps(json.dumps(answers))}, true)));"
         self.assertEqual(json.loads(self.gen(code).stdout), ['Bonjour', 'Seul', '', '', ''])
+
+    def test_an_answer_cut_by_the_token_limit_goes_to_the_next_provider(self):
+        # Claude, then an OpenAI-compatible provider: whole answer, then streamed.
+        claude = {'content': [{'type': 'text', 'text': 'Il faut donc que'}], 'stop_reason': 'max_tokens'}
+        port = self.provider({'/whole': [(0, json.dumps(
+            {'choices': [{'message': {'content': 'Coupé au'}, 'finish_reason': 'length'}]}))], '/stream': [
+            (0, self.event({'content': 'Coupé'})), (0, self.event({'content': ' au'})), (0, self.event({}, 'length'))]})
+        code = f"$claude = fn($m, $s, $p, $d) => anthropic_answer(json_decode({json.dumps(json.dumps(claude))}, true)); "
+        code += f"$chat = fn($m, $s, $p, $d) => chat_completion_text('Test', 'http://127.0.0.1:{port}/' . ($d ? 'stream' : 'whole'), 'k', [], [], $d); "
+        code += "$ok = function ($m, $s, $p, $d) { if ($d) { $d('Complet.'); } return 'Complet.'; }; "
+        code += "$seen = ''; $on = function ($x) use (&$seen) { $seen .= $x; }; $restart = function () use (&$seen) { $seen .= '|'; }; "
+        code += "$mode = debaite_generation_mode('fast'); $out = []; foreach ([[null, null], [$on, $restart]] as $callbacks) { "
+        code += "[$text, $failures, , $used] = debaite_run_providers(['Claude' => $claude, 'Chat' => $chat, 'OK' => $ok], $mode, 's', 'p', ...$callbacks); "
+        code += "[$alone, , $empty] = debaite_run_providers(['Chat' => $chat], $mode, 's', 'p', $callbacks[0] ? fn($x) => null : null); "
+        code += "array_push($out, $text, count($failures), $used, $alone, $empty); } echo json_encode([...$out, $seen], JSON_UNESCAPED_UNICODE);"
+        self.assertEqual(json.loads(self.gen(code).stdout),
+                         ['Complet.', 2, 'OK', '', False, 'Complet.', 2, 'OK', '', False, '|Coupé au|Complet.'])
+
+    def test_the_page_drops_the_text_of_a_failed_provider(self):
+        reader = re.search(r'^async function readGenerationStream.*?^}', SCRIPT.read_text(encoding='utf-8'), re.MULTILINE | re.DOTALL)[0]
+        events = [{'delta': 'Coupé'}, {'restart': True}, {'delta': 'Com'}, {'delta': 'plet.'}, {'done': True, 'status': 200, 'text': 'Complet.'}]
+        stream = ''.join(f'data: {json.dumps(event)}\n\n' for event in events)
+        code = f"{reader}\nconst seen = []; readGenerationStream(new Response({json.dumps(stream)}), text => seen.push(text))"
+        code += ".then(result => console.log(JSON.stringify([seen, result.text])));"
+        result = subprocess.run(['node', '-'], input=code, capture_output=True, text=True, encoding='utf-8', check=True)
+        self.assertEqual(json.loads(result.stdout), [['Coupé', 'Com', 'Complet.'], 'Complet.'])
 
     def test_reasoning_is_off_or_has_its_own_token_margin(self):
         code = "$out = []; foreach (['fast', 'think', 'expert', 'expert_think'] as $id) { $m = debaite_generation_mode($id); "
@@ -259,16 +330,34 @@ class GenerationTests(unittest.TestCase):
         claude, flash, pro = 'claude-sonnet-5-5', 'deepseek-flash', 'deepseek-v4-pro'
         self.assertEqual(json.loads(self.gen(code).stdout), {
             'fast': [[claude, 'between_tools', 0, None], [flash, 'disabled', 0, None]],
-            'think': [[claude, 'adaptive', 1500, 'high'], [flash, 'enabled', 1500, 'high']],
+            'think': [[claude, 'adaptive', 4000, 'high'], [flash, 'enabled', 4000, 'high']],
             'expert': [[claude, 'between_tools', 0, None], [pro, 'disabled', 0, None]],
-            'expert_think': [[claude, 'adaptive', 1500, 'high'], [pro, 'enabled', 1500, 'high']]})
+            'expert_think': [[claude, 'adaptive', 4000, 'high'], [pro, 'enabled', 4000, 'high']]})
 
     def test_a_silent_stream_is_abandoned_after_the_first_token_timeout(self):
         # A local server that accepts the request and never answers: the call must give up, not wait 60 s.
         code = "$server = stream_socket_server('tcp://127.0.0.1:0'); $port = parse_url('tcp://' . stream_socket_get_name($server, false), PHP_URL_PORT); "
         code += "$t = microtime(true); try { chat_completion_text('Test', \"http://127.0.0.1:$port/\", 'k', [], [], fn($d) => null); echo 'answered'; } "
         code += "catch (RuntimeException $e) { echo $e->getMessage() . ' after ' . round(microtime(true) - $t); }"
-        self.assertEqual(self.gen(code).stdout, f'Test: no answer within 12 s after 12')
+        self.assertEqual(self.gen(code).stdout, 'Test: silent for 12 s after 12')
+
+    def test_reasoning_keeps_a_stream_alive_until_its_text(self):
+        # Reasoning for longer than the timeout then text, for each provider's field name; and one that stops reasoning.
+        fields = {'reasoning_content': 'x', 'reasoning': 'x', 'reasoning_details': [{'type': 'reasoning.encrypted', 'data': 'x'}]}
+        streams = {f'/{field}': [(1, self.event({'content': None, field: value}))] * 14 + [(0, self.event({'content': 'Texte'}, 'stop'))]
+                   for field, value in fields.items()}
+        streams['/stalled'] = [(0, self.event({'reasoning_content': 'x'})), (20, '')]
+        port = self.provider(streams)
+        code = "try { echo chat_completion_text('Test', $argv[1], 'k', [], [], fn($d) => null); } catch (RuntimeException $e) { echo $e->getMessage(); }"
+        calls = {path: subprocess.Popen(['php', '-r', BOOT + f"require '{GENERATION}'; " + code, f'http://127.0.0.1:{port}{path}'],
+                                        env=self.env, stdout=subprocess.PIPE, text=True, encoding='utf-8') for path in streams}
+        self.assertEqual({path: call.communicate(timeout=60)[0] for path, call in calls.items()},
+                         {**{f'/{field}': 'Texte' for field in fields}, '/stalled': 'Test: silent for 12 s'})
+
+    def test_openrouter_sends_the_reasoning_it_is_asked_for(self):
+        # Without it, a model that reasons for long looks like a silent one.
+        code = "echo json_encode(array_map(fn($id) => build_openrouter_body('m', debaite_generation_mode($id), 's', 'p')['reasoning'], ['fast', 'think']));"
+        self.assertEqual(json.loads(self.gen(code).stdout), [{'enabled': False}, {'effort': 'high'}])
 
 
 if __name__ == '__main__':

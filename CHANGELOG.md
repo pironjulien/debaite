@@ -4,11 +4,14 @@
 
 - Anthropic: the answer is read from the text blocks of the response, no longer from its first block, which can be a
   thinking block. Up-front thinking is turned off in the modes without reasoning.
-- Anthropic and DeepSeek: in the reasoning modes, `max_tokens` leaves room for the reasoning, so it no longer cuts the
-  speech.
+- In the reasoning modes, `max_tokens` leaves more room for the reasoning.
+- A speech cut by the token limit counts as a failure: the next provider writes it again, and the page drops the cut
+  text.
+- Reasoning received from a model counts as activity: only a model that sends nothing for 12 seconds is abandoned.
 - DeepSeek: `deepseek-flash` replaces the retired name `deepseek-v4-flash`.
 - Outside local development, the API refuses to run without `DEBAITE_APP_SECRET` (HTTP 503) instead of falling back to
-  the DeepSeek key or a public constant.
+  the DeepSeek key or a public constant. Local development is now declared with `DEBAITE_LOCAL=1` and limited to the
+  loopback address; the `Host` header no longer grants it.
 
 ## 2026-12-22 — Code of the live version
 

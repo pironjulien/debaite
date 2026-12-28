@@ -20,8 +20,11 @@ const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
 // A model that reasons before answering (free models often do) counts that reasoning in max_tokens.
 const REASONING_TOKEN_MARGIN = 1500;
-// A streamed answer with no text after this long counts as a failure and the next model takes over: long enough for
-// the best model to answer when it is merely busy, short enough that a stalled one does not hold the debate.
+// The same margin in the modes that ask for a high reasoning effort, which needs more room.
+const HIGH_EFFORT_TOKEN_MARGIN = 4000;
+// A stream that sends neither text nor reasoning for this long, before its first text, counts as a failure and the
+// next model takes over: long enough for the best model to answer when it is merely busy, short enough that a stalled
+// one does not hold the debate.
 const FIRST_TOKEN_TIMEOUT_SECONDS = 12;
 const STREAM_FLUSH_SECONDS = 0.15;
 const STREAM_FLUSH_PADDING = 4096;
@@ -215,19 +218,28 @@ function debaite_providers(): array
     return $providers;
 }
 
+/** The answer hit the token limit: the speech is missing or stops mid-sentence, so another provider must write it. */
+final class TruncatedAnswerException extends RuntimeException
+{
+}
+
 /**
  * Tries each provider in turn until one gives a non-empty answer. Returns [text, failures, emptyReply, provider]:
  * emptyReply says a provider answered with nothing (refunded as empty_reply rather than upstream_error), provider
- * names the one that answered ('' if none). A provider cut mid-answer keeps what it already streamed, since the
- * visitor is reading it.
+ * names the one that answered ('' if none). A provider whose connection is cut mid-answer keeps what it already
+ * streamed, since the visitor is reading it; an answer cut by the token limit is dropped. $onRestart is called when
+ * another provider starts over: what $onDelta received before no longer counts.
  */
-function debaite_run_providers(array $providers, array $mode, string $system, string $prompt, ?callable $onDelta = null): array
+function debaite_run_providers(array $providers, array $mode, string $system, string $prompt, ?callable $onDelta = null, ?callable $onRestart = null): array
 {
     $text = '';
     $failures = [];
     $emptyReply = false;
     $used = '';
     foreach ($providers as $name => $generate) {
+        if ($failures !== [] && $onRestart !== null) {
+            $onRestart();
+        }
         $sent = '';
         $forward = $onDelta === null ? null : static function (string $delta) use (&$sent, $onDelta): void {
             $sent .= $delta;
@@ -237,7 +249,7 @@ function debaite_run_providers(array $providers, array $mode, string $system, st
             $text = trim($generate($mode, $system, $prompt, $forward));
         } catch (RuntimeException $error) {
             $failures[] = $name . ': ' . $error->getMessage();
-            if (trim($sent) === '') {
+            if ($error instanceof TruncatedAnswerException || trim($sent) === '') {
                 continue;
             }
             $text = trim($sent);
@@ -305,20 +317,27 @@ function openrouter_free_model_ids(): array
     return $ids;
 }
 
-function openrouter_text(string $apiKey, string $model, array $mode, string $systemInstruction, string $prompt, ?callable $onDelta = null): string
+function build_openrouter_body(string $model, array $mode, string $systemInstruction, string $prompt): array
 {
     $body = [
         'model' => $model,
         'messages' => chat_messages($systemInstruction, $prompt),
-        'max_tokens' => $mode['maxTokens'] + REASONING_TOKEN_MARGIN,
+        'max_tokens' => $mode['maxTokens'] + ($mode['thinking'] ? HIGH_EFFORT_TOKEN_MARGIN : REASONING_TOKEN_MARGIN),
+        // The reasoning is received, never forwarded: it shows that the model is working (see ChatStreamReader).
         'reasoning' => $mode['thinking']
-            ? ['effort' => $mode['reasoningEffort'] ?: 'high', 'exclude' => true]
+            ? ['effort' => $mode['reasoningEffort'] ?: 'high']
             : ['enabled' => false],
         'stream' => false,
     ];
     if (!$mode['thinking']) {
         $body['temperature'] = 0.8;
     }
+    return $body;
+}
+
+function openrouter_text(string $apiKey, string $model, array $mode, string $systemInstruction, string $prompt, ?callable $onDelta = null): string
+{
+    $body = build_openrouter_body($model, $mode, $systemInstruction, $prompt);
     return chat_completion_text('OpenRouter', OPENROUTER_URL, $apiKey, $body, [
         'HTTP-Referer: https://julienpiron.fr/debaite/',
         'X-Title: Debaite',
@@ -331,7 +350,7 @@ function zai_text(string $apiKey, array $mode, string $systemInstruction, string
         'model' => debaite_config_value('ZAI_MODEL') ?: DEFAULT_ZAI_MODEL,
         'messages' => chat_messages($systemInstruction, $prompt),
         'thinking' => ['type' => $mode['thinking'] ? 'enabled' : 'disabled'],
-        'max_tokens' => $mode['maxTokens'] + REASONING_TOKEN_MARGIN,
+        'max_tokens' => $mode['maxTokens'] + ($mode['thinking'] ? HIGH_EFFORT_TOKEN_MARGIN : REASONING_TOKEN_MARGIN),
         'stream' => false,
     ];
     if (!$mode['thinking']) {
@@ -346,7 +365,7 @@ function build_deepseek_body(array $mode, string $systemInstruction, string $pro
         'model' => $mode['model'] ?: DEFAULT_DEEPSEEK_MODEL,
         'messages' => chat_messages($systemInstruction, $prompt),
         'thinking' => ['type' => $mode['thinking'] ? 'enabled' : 'disabled'],
-        'max_tokens' => $mode['maxTokens'] + ($mode['thinking'] ? REASONING_TOKEN_MARGIN : 0),
+        'max_tokens' => $mode['maxTokens'] + ($mode['thinking'] ? HIGH_EFFORT_TOKEN_MARGIN : 0),
         'stream' => false,
     ];
     if ($mode['thinking']) {
@@ -357,16 +376,22 @@ function build_deepseek_body(array $mode, string $systemInstruction, string $pro
     return $body;
 }
 
-/** Reads an OpenAI-compatible event stream chunk by chunk: answer text only, reasoning never forwarded. */
+/**
+ * Reads an OpenAI-compatible event stream chunk by chunk. Only the answer text is forwarded; the reasoning just counts
+ * as activity ($lastActivity). $truncated says the answer hit the token limit.
+ */
 final class ChatStreamReader
 {
     public string $text = '';
     public string $error = '';
+    public bool $truncated = false;
+    public float $lastActivity;
     private string $pending = '';
 
     /** @param callable(string): void $onDelta */
     public function __construct(private $onDelta)
     {
+        $this->lastActivity = microtime(true);
     }
 
     public function feed(string $chunk): void
@@ -386,7 +411,17 @@ final class ChatStreamReader
                 $this->error = upstream_error($event);
                 continue;
             }
-            $delta = $event['choices'][0]['delta']['content'] ?? '';
+            $choice = $event['choices'][0] ?? [];
+            if (($choice['finish_reason'] ?? '') === 'length') {
+                $this->truncated = true;
+            }
+            // DeepSeek and Z.ai name the reasoning reasoning_content, OpenRouter reasoning or reasoning_details.
+            foreach (['content', 'reasoning_content', 'reasoning', 'reasoning_details'] as $field) {
+                if (!empty($choice['delta'][$field])) {
+                    $this->lastActivity = microtime(true);
+                }
+            }
+            $delta = $choice['delta']['content'] ?? '';
             if (is_string($delta) && $delta !== '') {
                 $this->text .= $delta;
                 ($this->onDelta)($delta);
@@ -396,8 +431,9 @@ final class ChatStreamReader
 }
 
 /**
- * OpenAI-compatible chat completion: the answer text, or an exception naming the provider. With $onDelta, the
- * answer is streamed and each new piece of text is handed to it as it arrives.
+ * OpenAI-compatible chat completion: the answer text, or an exception naming the provider (TruncatedAnswerException
+ * when it hit the token limit). With $onDelta, the answer is streamed and each new piece of text is handed to it as it
+ * arrives.
  */
 function chat_completion_text(string $provider, string $url, string $apiKey, array $body, array $extraHeaders = [], ?callable $onDelta = null): string
 {
@@ -408,19 +444,21 @@ function chat_completion_text(string $provider, string $url, string $apiKey, arr
         if ($status < 200 || $status >= 300) {
             throw new RuntimeException($provider . ' HTTP ' . $status . ': ' . upstream_error($response));
         }
+        if (($response['choices'][0]['finish_reason'] ?? '') === 'length') {
+            throw new TruncatedAnswerException($provider . ': answer cut by the token limit');
+        }
         $text = is_array($response) ? ($response['choices'][0]['message']['content'] ?? '') : '';
         return is_string($text) ? $text : '';
     }
 
     $body['stream'] = true;
     $reader = new ChatStreamReader($onDelta);
-    $started = microtime(true);
-    $noTextYet = static fn(): bool => $reader->text === '' && microtime(true) - $started > FIRST_TOKEN_TIMEOUT_SECONDS;
+    $stalled = static fn(): bool => $reader->text === '' && microtime(true) - $reader->lastActivity > FIRST_TOKEN_TIMEOUT_SECONDS;
     try {
-        [$status, $errorBody] = http_request($url, $headers, $body, $reader->feed(...), 60, $noTextYet);
+        [$status, $errorBody] = http_request($url, $headers, $body, $reader->feed(...), 60, $stalled);
     } catch (RuntimeException $error) {
-        if ($reader->text === '' && $noTextYet()) {
-            throw new RuntimeException($provider . ': no answer within ' . FIRST_TOKEN_TIMEOUT_SECONDS . ' s');
+        if ($stalled()) {
+            throw new RuntimeException($provider . ': silent for ' . FIRST_TOKEN_TIMEOUT_SECONDS . ' s');
         }
         throw $error;
     }
@@ -430,6 +468,9 @@ function chat_completion_text(string $provider, string $url, string $apiKey, arr
     if ($reader->error !== '') {
         throw new RuntimeException($provider . ' stream: ' . $reader->error);
     }
+    if ($reader->truncated) {
+        throw new TruncatedAnswerException($provider . ': answer cut by the token limit');
+    }
     return $reader->text;
 }
 
@@ -437,7 +478,7 @@ function build_anthropic_body(array $mode, string $systemInstruction, string $pr
 {
     $body = [
         'model' => DEFAULT_ANTHROPIC_MODEL,
-        'max_tokens' => $mode['maxTokens'] + ($mode['thinking'] ? REASONING_TOKEN_MARGIN : 0),
+        'max_tokens' => $mode['maxTokens'] + ($mode['thinking'] ? HIGH_EFFORT_TOKEN_MARGIN : 0),
         // Claude Sonnet 5.5 thinks unless told otherwise, and refuses "disabled": "between_tools" is its off setting.
         'thinking' => ['type' => $mode['thinking'] ? 'adaptive' : 'between_tools'],
         'system' => $systemInstruction,
@@ -449,9 +490,15 @@ function build_anthropic_body(array $mode, string $systemInstruction, string $pr
     return $body;
 }
 
-/** The answer in an Anthropic response: its text blocks only, since thinking blocks can come before them. */
+/**
+ * The answer in an Anthropic response: its text blocks only, since thinking blocks can come before them. Throws
+ * TruncatedAnswerException when it hit the token limit.
+ */
 function anthropic_answer(mixed $response): string
 {
+    if (is_array($response) && ($response['stop_reason'] ?? '') === 'max_tokens') {
+        throw new TruncatedAnswerException('answer cut by the token limit');
+    }
     $blocks = is_array($response) ? ($response['content'] ?? []) : [];
     $text = '';
     foreach (is_array($blocks) ? $blocks : [] as $block) {

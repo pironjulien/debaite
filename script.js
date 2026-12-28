@@ -1022,6 +1022,9 @@ async function readGenerationStream(response, onPartial) {
       const event = JSON.parse(line.slice(5));
       if (event.done) {
         result = event;
+      } else if (event.restart) {
+        // Another model writes the speech again: its first words replace what is shown.
+        text = "";
       } else if (event.delta) {
         text += event.delta;
         onPartial?.(text);
